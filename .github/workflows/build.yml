@@ -14,12 +14,8 @@ jobs:
           java-version: '17'
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-35' 'build-tools;35.0.0' platform-tools
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew --stacktrace --continue testUniversalDebugUnitTest lintUniversalDebug assembleDebug
-      - run: |
-          for cpu in arm64 x86 universal; do
-            cp "app/build/outputs/apk/$cpu/debug/app-$cpu-debug.apk" "makro-god-$cpu.apk"
-            bash .github/verify-apk.sh "makro-god-$cpu.apk"
-          done
+      - run: ./gradlew --stacktrace --continue testUniversalDebugUnitTest lintUniversalDebug assembleRelease
+      - run: bash .github/sign-preview.sh arm64 x86 universal
       - uses: actions/upload-artifact@v6
         with:
           name: makro-god-arm64.apk
@@ -69,9 +65,33 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+  install-arm64:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: makro-god-arm64.apk
+      - run: sudo chmod 666 /dev/kvm
+      - name: Install APK on Android 16 and launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell getprop ro.product.cpu.abilist | tee cpus.txt
+            grep -q arm64-v8a cpus.txt
+            adb install makro-god-arm64.apk
+            adb shell pm path dev.danial.macro | grep 'package:'
+            adb shell am start -W -n dev.danial.macro/dev.danial.MainActivity
+            sleep 5
+            adb shell pidof dev.danial.macro
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [apk, device]
+    needs: [apk, device, install-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,7 +120,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "makro-god $GITHUB_REF_NAME" --notes 'برای نصب یک فایل APK انتخاب کنید. arm64 برای بیشتر گوشی‌ها، x86 برای پردازنده‌های اینتل ۳۲ و ۶۴ بیتی و universal برای هر چهار معماری است. فایل starter نمونهٔ قابل ورود به برنامه و source پروژهٔ اندروید است. نسخهٔ Debug با امضای آزمایشی است. پیش از حذف نسخهٔ قبلی از پروژه‌ها خروجی بگیرید.' makro-god-*.apk makro-god-source.zip makro-god-starter.zip SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "makro-god $GITHUB_REF_NAME" --notes 'برای نصب یک فایل APK انتخاب کنید. arm64 برای بیشتر گوشی‌ها، x86 برای پردازنده‌های اینتل ۳۲ و ۶۴ بیتی و universal برای هر چهار معماری است. فایل starter نمونهٔ قابل ورود به برنامه و source پروژهٔ اندروید است. ساخت Release با امضای موقت آزمایشی است. نصب مستقیم روی بیلدهای قبلی با امضای متفاوت ممکن نیست. پیش از حذف نسخهٔ قبلی از پروژه‌ها خروجی بگیرید.' makro-god-*.apk makro-god-source.zip makro-god-starter.zip SHA256SUMS.txt
           gh release download "$GITHUB_REF_NAME" -D check
           cmp SHA256SUMS.txt check/SHA256SUMS.txt
           (cd check && sha256sum -c SHA256SUMS.txt)

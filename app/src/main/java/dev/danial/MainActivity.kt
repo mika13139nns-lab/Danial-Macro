@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.2")
+                            Text("makro-god 0.1.3")
                         }
                     }
                     if(page==2 || page==5) {

@@ -6,6 +6,11 @@ tools="$ANDROID_HOME/build-tools/35.0.0"
 badging=$("$tools/aapt" dump badging "$apk")
 grep -F "application-label:'makro-god'" <<< "$badging"
 grep -F "launchable-activity: name='dev.danial.MainActivity'" <<< "$badging"
+if grep -Eq '^application-debuggable|^application-testOnly' <<< "$badging"; then
+    echo "Unexpected debug or test-only package" >&2
+    exit 1
+fi
+"$tools/zipalign" -c -P 16 4 "$apk"
 unzip -tq "$apk"
 python3 - "$apk" <<'PY'
 from zipfile import ZipFile
