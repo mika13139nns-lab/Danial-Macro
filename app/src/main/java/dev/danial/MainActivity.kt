@@ -52,10 +52,12 @@ class MainActivity : ComponentActivity() {
     val file = remember(dir,filename,version) { child(dir,filename,"js").apply {
         if (createNewFile()) writeText("const greeting = 'Danial Macro';\nconsole.log(greeting);\n")
     } }
+    SideEffect { Runner.selected=dir }
     var error by remember { mutableStateOf("") }
     var ask by remember { mutableStateOf(false) }
     var control by remember { mutableStateOf(false) }
     var chat by remember { mutableStateOf(false) }
+    var modules by remember {mutableStateOf(false)}
     var online by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf(false) }
@@ -124,7 +126,7 @@ class MainActivity : ComponentActivity() {
                         tabs.forEachIndexed { i,label -> FilterChip(page==i,{page=i},{Text(label)}) }
                     }
                     Strip {
-                        Button({control=false;online=false;chat=false;ask=true}) { Text(t("▶ اجرا","▶ Run")) }
+                        Button({control=false;online=false;modules=false;chat=false;ask=true}) { Text(t("▶ اجرا","▶ Run")) }
                         FilledTonalButton({Runner.pause()}) { Text(t("مکث / ادامه","Pause / resume")) }
                         Button({Runner.stop()},colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(t("توقف","Stop")) }
                     }
@@ -207,15 +209,17 @@ class MainActivity : ComponentActivity() {
                 Column {
                     Text(t("اجازه برای این اجرا و تکرار از پنل. کد ناشناس می‌تواند اطلاعات شما را بخواند یا ارسال کند.","Allow this run and panel replay. Untrusted code may read or send data."))
                     Row { Checkbox(control,{control=it});Text(t("کنترل و خواندن صفحه و تصاویر پروژه","Device, capture and project images")) }
+                    Row { Checkbox(modules,{modules=it});Text(t("خواندن فایل‌های JS همین پروژه","Read JS modules in this project")) }
                     Row { Checkbox(online,{online=it});Text(t("ارسال داده به اینترنت","Send data via HTTPS")) }
                     if(online) Row { Checkbox(chat,{chat=it});Text(t("استفاده از کلید API","Use configured chat key")) }
                 }
             },confirmButton={ Button({
                 val d=control
                 val n=online
+                val allowRead=modules
                 val vault=if(n && chat) Vault(ctx.applicationContext) else null
                 val source=file.readText()
-                Runner.last={ if(file.exists() && file.readText()==source) Runner.start(file,d,n,delay.toLong(),threshold.toDouble(),vault) }
+                Runner.last={ if(file.exists() && file.readText()==source) Runner.start(file,source,d,n,delay.toLong(),threshold.toDouble(),vault,allowRead) }
                 Runner.last?.invoke()
                 ask=false
             }) {Text(t("اجرا","Run"))} })

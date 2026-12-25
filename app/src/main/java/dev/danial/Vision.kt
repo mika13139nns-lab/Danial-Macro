@@ -78,11 +78,12 @@ fun vision(s: Control,dir: File,name: String,a: JSONArray,default: Double,js: En
                     val rgb = a.optJSONArray(0)
                     val target = if (rgb==null) Color.parseColor(a.getString(0))
                         else Color.rgb(rgb.getInt(0),rgb.getInt(1),rgb.getInt(2))
+                    val tolerance=opts.optInt("tolerance",0)
                     val row = IntArray(frame.width)
                     outer@ for (j in 0 until frame.height) {
                         js.checkRun()
                         frame.getPixels(row,0,row.size,0,j,row.size,1)
-                        for (i in row.indices) if (similar(row[i],target,opts.optInt("tolerance",0))) {
+                        for (i in row.indices) if (similar(row[i],target,tolerance)) {
                             add(i,j)
                             if (!all) break@outer
                         }

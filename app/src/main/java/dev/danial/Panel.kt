@@ -6,10 +6,58 @@ import android.widget.*
 import android.view.WindowManager.LayoutParams as Params
 
 class Panel(private val service: Control) {
+    private fun sample() {
+        val layer = View(service)
+        val layout = Params(-1,-1,Params.TYPE_ACCESSIBILITY_OVERLAY,
+            Params.FLAG_NOT_FOCUSABLE or Params.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT)
+        layer.setBackgroundColor(0x331111ff)
+        var x=0
+        var y=0
+        fun cancel() {
+            if (layer.isAttachedToWindow) service.wm.removeView(layer)
+        }
+        layer.setOnTouchListener { _,event ->
+            when(event.action) {
+                MotionEvent.ACTION_DOWN -> { x=event.rawX.toInt();y=event.rawY.toInt() }
+                MotionEvent.ACTION_CANCEL -> cancel()
+                MotionEvent.ACTION_UP -> {
+                    val endX=event.rawX.toInt()
+                    val endY=event.rawY.toInt()
+                    cancel()
+                    val dir=Runner.selected
+                    kotlin.concurrent.thread {
+                        val result=runCatching {
+                            Thread.sleep(350)
+                            val screen=service.screen()
+                            try {
+                                val color="#%06X".format(screen.getPixel(x,y) and 0xffffff)
+                                val w=kotlin.math.abs(endX-x)
+                                val h=kotlin.math.abs(endY-y)
+                                val bitmap=if(w>8 && h>8) android.graphics.Bitmap.createBitmap(screen,
+                                    minOf(x,endX),minOf(y,endY),w,h) else screen
+                                val file=child(checkNotNull(dir),"pick-${System.currentTimeMillis()}.png")
+                                file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+                                if(bitmap!==screen)bitmap.recycle()
+                                "$x,$y  $color  ${file.name}"
+                            } finally {screen.recycle()}
+                        }.getOrElse { it.toString() }
+                        row.post {
+                            Runner.output+="\n$result"
+                            Toast.makeText(service,result,Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            true
+        }
+        service.wm.addView(layer,layout)
+        layer.postDelayed({cancel()},8000)
+    }
+
     private val row = LinearLayout(service)
     private val params = Params(-2,-2,Params.TYPE_ACCESSIBILITY_OVERLAY,
         Params.FLAG_NOT_FOCUSABLE or Params.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT).apply {
-        gravity = Gravity.TOP or Gravity.START
+        gravity = Gravity.TOP or Gravity.LEFT
     }
     private fun button(label: String, action: () -> Unit) = Button(service).apply {
         text = label
@@ -44,8 +92,9 @@ class Panel(private val service: Control) {
             }
             false
         }
-        button("▶") { Runner.last?.invoke() }
+        button("▶") { Runner.last?.invoke() ?: Toast.makeText(service,"Run in Danial Macro first",Toast.LENGTH_SHORT).show() }
         button("Ⅱ") { Runner.pause() }
+        button("⊹") { sample() }
         button("×") { service.panel(false) }
         button("■") { Runner.stop() }
         service.wm.addView(row,params)

@@ -13,6 +13,7 @@ object Runner {
     var history by mutableStateOf("")
     var started = 0L
     var seconds by mutableLongStateOf(0)
+    @Volatile var selected:File?=null
     var last: (() -> Unit)? = null
     fun tick() {
         if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000
@@ -24,7 +25,7 @@ object Runner {
             status = if (it.paused) "Paused" else "Running"
         }
     }
-    @Synchronized fun start(file: File, device: Boolean, network: Boolean, delay: Long, threshold: Double, vault: Vault?) {
+    @Synchronized fun start(file: File, source:String, device: Boolean, network: Boolean, delay: Long, threshold: Double, vault: Vault?, allowRead:Boolean) {
         if (engine != null) return
         val js = Engine()
         engine = js
@@ -35,7 +36,7 @@ object Runner {
         thread(name="Danial JS") {
             var result = "Done"
             try {
-                js.run(file.readText()) { name, raw ->
+                js.run(source) { name, raw ->
                     val a = JSONArray(raw)
                     val value: Any? = when(name) {
                         "log" -> {
@@ -43,7 +44,7 @@ object Runner {
                             null
                         }
                         "sleep" -> { Thread.sleep(a.getLong(0)); null }
-                        "read" -> child(file.parentFile!!, a.getString(0),"js").readText()
+                        "read" -> { require(allowRead) { "Modules disabled" }; child(file.parentFile!!, a.getString(0),"js").readText() }
                         "chat" -> { require(network); checkNotNull(vault).chat(a.getJSONArray(0)) }
                         "http" -> {
                             require(network) { "Network disabled" }

@@ -7,7 +7,10 @@ import javax.net.ssl.HttpsURLConnection
 fun request(a: JSONArray): JSONObject {
     val url = URL(a.getString(1))
     require(url.protocol=="https" && url.userInfo==null)
-    val c = url.openConnection() as HttpsURLConnection
+    return exchange(a,url.openConnection() as HttpsURLConnection)
+}
+
+internal fun exchange(a:JSONArray,c:java.net.HttpURLConnection): JSONObject {
     try {
         val options = a.getJSONObject(2)
         c.requestMethod = a.getString(0).uppercase().also { require(it in listOf("POST","PUT","GET","DELETE")) }
