@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
     var filename by remember { mutableStateOf(prefs.getString("file",null) ?: "main.js") }
     val dir = remember(project,version) { child(root,project).apply { mkdirs() } }
     val file = remember(dir,filename,version) { child(dir,filename,"js").apply {
-        if (createNewFile()) writeText("const greeting = 'Danial Macro';\nconsole.log(greeting);\n")
+        if (createNewFile()) writeText("const greeting = 'makro-god';\nconsole.log(greeting);\n")
     } }
     SideEffect { Runner.selected=dir }
     var error by remember { mutableStateOf("") }
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             val folder=child(root,name)
                             unpack(folder,input)
-                            folder.listFiles()!!.first { it.extension=="js" }
+                            File(folder,"main.js").takeIf { it.isFile } ?: folder.listFiles()!!.first { it.extension=="js" }
                         }
                     }
                 }
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                         Color(0xff693ab8))),RoundedCornerShape(22.dp)).padding(16.dp),
                         horizontalArrangement=Arrangement.SpaceBetween) {
                         Column {
-                            Text("Danial Macro",style=MaterialTheme.typography.titleLarge,color=Color.White)
+                            Text("makro-god",style=MaterialTheme.typography.titleLarge,color=Color.White)
                             Text("$project  /  $filename",color=Color.White)
                         }
                         Text("${Runner.status}  ${Runner.seconds}s",color=Color.White)
@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("Danial Macro 0.1.0")
+                            Text("makro-god 0.1.1")
                         }
                     }
                     if(page==2 || page==5) {

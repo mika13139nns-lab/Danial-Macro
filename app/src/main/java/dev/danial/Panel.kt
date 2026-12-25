@@ -92,7 +92,7 @@ class Panel(private val service: Control) {
             }
             false
         }
-        button("▶") { Runner.last?.invoke() ?: Toast.makeText(service,"Run in Danial Macro first",Toast.LENGTH_SHORT).show() }
+        button("▶") { Runner.last?.invoke() ?: Toast.makeText(service,"Run in makro-god first",Toast.LENGTH_SHORT).show() }
         button("Ⅱ") { Runner.pause() }
         button("⊹") { sample() }
         button("×") { service.panel(false) }

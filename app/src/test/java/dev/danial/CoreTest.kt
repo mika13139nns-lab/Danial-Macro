@@ -37,14 +37,29 @@ class CoreTest {
         assertTrue(similar(0xff0000,0xfe0101,1))
         assertFalse(similar(0xff0000,0xfe0101,0))
     }
+    @Test fun incompleteZipIsRejected() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            child(root,"main.js").writeText("log(1)")
+            val bytes = ByteArrayOutputStream()
+            pack(root,bytes)
+            val copy = File(root,"copy")
+            val truncated = bytes.toByteArray().copyOf(bytes.size()-22)
+            assertThrows(IOException::class.java) { unpack(copy,truncated.inputStream()) }
+            assertFalse(copy.exists())
+            assertEquals(listOf("main.js"), root.list()!!.toList())
+        } finally { root.deleteRecursively() }
+    }
     @Test fun archive() {
         val root = kotlin.io.path.createTempDirectory().toFile()
         child(root,"main.js").writeText("home()")
+        child(root,"lib.js").writeText("module.exports=42")
         val bytes = ByteArrayOutputStream()
         pack(root,bytes)
         val copy = File(root,"copy")
         unpack(copy,bytes.toByteArray().inputStream())
         assertEquals("home()",File(copy,"main.js").readText())
+        assertEquals("module.exports=42", File(copy,"lib.js").readText())
         val bad = ByteArrayOutputStream()
         ZipOutputStream(bad).use { it.putNextEntry(ZipEntry("../main.js")) }
         assertThrows(IllegalArgumentException::class.java) { unpack(File(root,"bad"),bad.toByteArray().inputStream()) }

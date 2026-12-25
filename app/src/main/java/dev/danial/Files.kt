@@ -20,14 +20,40 @@ fun pack(dir: File, stream: OutputStream) {
 }
 
 fun unpack(dir: File, stream: InputStream) {
+    // ZipInputStream alone can silently accept a truncated archive.
+    val source = File.createTempFile(".import-", ".zip", dir.parentFile)
+    try {
+        source.outputStream().use { output ->
+            val buffer = ByteArray(8192)
+            var size = 0L
+            while (true) {
+                val n = stream.read(buffer)
+                if (n < 0) break
+                size += n
+                require(size <= 110_000_000)
+                output.write(buffer, 0, n)
+            }
+        }
+        ZipFile(source).use { archive ->
+            val entries = archive.entries().asSequence().associateBy { it.name }
+            require(entries.size == archive.size())
+            extract(dir, source, entries)
+        }
+    } finally {
+        source.delete()
+    }
+}
+
+private fun extract(dir: File, source: File, entries: Map<String, ZipEntry>) {
     check(dir.mkdir())
     try {
-        ZipInputStream(stream).use { zip ->
+        ZipInputStream(source.inputStream().buffered()).use { zip ->
             val buf = ByteArray(8192)
             var total = 0L
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val dest = child(dir,entry.name)
+                val expected = requireNotNull(entries[entry.name])
                 require(dest.extension in listOf("js","png") && dest.createNewFile())
                 dest.outputStream().use { out ->
                     while (true) {
@@ -38,7 +64,9 @@ fun unpack(dir: File, stream: InputStream) {
                         out.write(buf,0,n)
                     }
                 }
+                require(entry.crc == expected.crc && dest.length() == expected.size)
             }
+            require(dir.listFiles()!!.size == entries.size)
             require(dir.listFiles()!!.any { it.extension=="js" })
         }
     } catch (t: Throwable) {
