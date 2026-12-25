@@ -1,0 +1,35 @@
+name: Check published ARM64 installation
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/check-install.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify release bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.2 -p makro-god-arm64.apk
+          echo '44277495b42d864372dd1d7fa4fb4b24f807a4c95ec57da642514ca65a8f28b0  makro-god-arm64.apk' | sha256sum -c -
+          bash .github/verify-apk.sh makro-god-arm64.apk
+      - run: sudo chmod 666 /dev/kvm
+      - name: Install APK on Android 16 and launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell getprop ro.product.cpu.abilist | tee cpus.txt
+            grep -q arm64-v8a cpus.txt
+            adb install makro-god-arm64.apk
+            adb shell pm path dev.danial.macro | grep 'package:'
+            adb shell am start -W -n dev.danial.macro/dev.danial.MainActivity
+            sleep 5
+            adb shell pidof dev.danial.macro
