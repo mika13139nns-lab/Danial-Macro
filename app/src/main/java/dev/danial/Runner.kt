@@ -24,7 +24,7 @@ object Runner {
             status = if (it.paused) "Paused" else "Running"
         }
     }
-    @Synchronized fun start(file: File, device: Boolean, network: Boolean, delay: Long, threshold: Double) {
+    @Synchronized fun start(file: File, device: Boolean, network: Boolean, delay: Long, threshold: Double, vault: Vault?) {
         if (engine != null) return
         val js = Engine()
         engine = js
@@ -44,6 +44,7 @@ object Runner {
                         }
                         "sleep" -> { Thread.sleep(a.getLong(0)); null }
                         "read" -> child(file.parentFile!!, a.getString(0),"js").readText()
+                        "chat" -> { require(network); checkNotNull(vault).chat(a.getJSONArray(0)) }
                         "http" -> {
                             require(network) { "Network disabled" }
                             request(a)

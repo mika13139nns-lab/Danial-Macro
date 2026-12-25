@@ -64,6 +64,6 @@ class Engine : ContextFactory() {
         }
     }
     companion object {
-        const val functions = "log sleep tap longPress doubleTap swipe back home launchApp inputText getScreenSize getCurrentApp findElement clickElement captureScreen findImage findAllImages clickImage waitImage waitImageDisappear getPixelColor findColor findAllColors clickColor recognizeText findText clickText waitText"
+        const val functions = "chat log sleep tap longPress doubleTap swipe back home launchApp inputText getScreenSize getCurrentApp findElement clickElement captureScreen findImage findAllImages clickImage waitImage waitImageDisappear getPixelColor findColor findAllColors clickColor recognizeText findText clickText waitText"
     }
 }
