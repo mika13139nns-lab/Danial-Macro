@@ -1,0 +1,81 @@
+package dev.danial
+
+import androidx.compose.runtime.*
+import org.json.*
+import java.io.File
+import kotlin.concurrent.thread
+import android.os.SystemClock
+
+object Runner {
+    @Volatile private var engine: Engine? = null
+    var status by mutableStateOf("Idle")
+    var output by mutableStateOf("")
+    var history by mutableStateOf("")
+    var started = 0L
+    var seconds by mutableLongStateOf(0)
+    var last: (() -> Unit)? = null
+    fun tick() {
+        if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000
+    }
+    fun stop() { engine?.stop() }
+    fun pause() {
+        engine?.let {
+            it.paused = !it.paused
+            status = if (it.paused) "Paused" else "Running"
+        }
+    }
+    @Synchronized fun start(file: File, device: Boolean, network: Boolean, delay: Long, threshold: Double) {
+        if (engine != null) return
+        val js = Engine()
+        engine = js
+        started = SystemClock.elapsedRealtime()
+        seconds = 0
+        status = "Running"
+        output = ""
+        thread(name="Danial JS") {
+            var result = "Done"
+            try {
+                js.run(file.readText()) { name, raw ->
+                    val a = JSONArray(raw)
+                    val value: Any? = when(name) {
+                        "log" -> {
+                            output = (output+a.join(" ")+"\n").takeLast(16000)
+                            null
+                        }
+                        "sleep" -> { Thread.sleep(a.getLong(0)); null }
+                        "read" -> child(file.parentFile!!, a.getString(0),"js").readText()
+                        "http" -> {
+                            require(network) { "Network disabled" }
+                            request(a)
+                        }
+                        else -> {
+                            require(device) { "Device access disabled" }
+                            val service = Control.current ?: error("Accessibility disabled")
+                            if (delay>0) Thread.sleep(delay)
+                            js.checkRun()
+                            if (name.contains("Image") || name.contains("Color") || name=="captureScreen" ||
+                                name in listOf("recognizeText","findText","clickText","waitText"))
+                                vision(service,file.parentFile!!,name,a,threshold,js)
+                            else service.action(name,a)
+                        }
+                    }
+                    JSONArray().put(value ?: JSONObject.NULL).toString().drop(1).dropLast(1)
+                }
+            } catch (e: Engine.Stop) {
+                result = "Stopped"
+            } catch (e: InterruptedException) {
+                result = "Stopped"
+            } catch (e: Throwable) {
+                result = "Error"
+                output += e.toString().take(1000)
+            } finally {
+                synchronized(this) {
+                    tick()
+                    history = ("${file.name} • $result • ${seconds}s\n"+history).take(4096)
+                    status = result
+                    engine = null
+                }
+            }
+        }
+    }
+}

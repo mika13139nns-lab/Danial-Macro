@@ -1,0 +1,94 @@
+package dev.danial
+
+import android.accessibilityservice.*
+import android.graphics.*
+import android.os.Bundle
+import android.view.accessibility.*
+import android.view.WindowManager
+import org.json.*
+import java.util.concurrent.*
+
+class Control : AccessibilityService() {
+    companion object { @Volatile var current: Control? = null }
+    override fun onServiceConnected() { current = this }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() = Runner.stop()
+    override fun onDestroy() {
+        current = null
+        Runner.stop()
+        panel(false)
+        super.onDestroy()
+    }
+    val wm get() = getSystemService(WindowManager::class.java)
+    private var overlay: Panel? = null
+    fun panel(show: Boolean) {
+        overlay?.close()
+        overlay = if (show) Panel(this) else null
+    }
+    fun touch(x: Float, y: Float, ms: Long = 60, end: Pair<Float,Float>? = null): Boolean {
+        val path = Path().apply { moveTo(x,y); end?.let { lineTo(it.first,it.second) } }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path,0,ms)).build()
+        val result = CompletableFuture<Boolean>()
+        if (!dispatchGesture(gesture,object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription) { result.complete(true) }
+            override fun onCancelled(g: GestureDescription) { result.complete(false) }
+        },null)) return false
+        return result.get(ms+2000,TimeUnit.MILLISECONDS)
+    }
+    @Synchronized fun screen(): Bitmap {
+        val future = CompletableFuture<Bitmap>()
+        takeScreenshot(0,mainExecutor,object : TakeScreenshotCallback {
+            override fun onFailure(errorCode: Int) {
+                future.completeExceptionally(IllegalStateException("Screenshot $errorCode"))
+            }
+            override fun onSuccess(s: ScreenshotResult) {
+                s.hardwareBuffer.use {
+                    val hw = Bitmap.wrapHardwareBuffer(it,s.colorSpace)
+                    if (hw == null) future.completeExceptionally(IllegalStateException("Buffer"))
+                    else {
+                        future.complete(hw.copy(Bitmap.Config.ARGB_8888,false))
+                        hw.recycle()
+                    }
+                }
+            }
+        })
+        return future.get(5,TimeUnit.SECONDS)
+    }
+    fun action(name: String, a: JSONArray): Any? {
+        val root by lazy { rootInActiveWindow }
+        fun tap() = touch(a.getInt(0).toFloat(),a.getInt(1).toFloat())
+        return when(name) {
+            "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+            "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
+            "tap" -> tap()
+            "doubleTap" -> tap() && run { Thread.sleep(90); tap() }
+            "longPress" -> touch(a.getInt(0).toFloat(),a.getInt(1).toFloat(),a.getLong(2))
+            "swipe" -> touch(a.getInt(0).toFloat(),a.getInt(1).toFloat(),a.getLong(4),
+                a.getInt(2).toFloat() to a.getInt(3).toFloat())
+            "launchApp" -> packageManager.getLaunchIntentForPackage(a.getString(0))?.let {
+                startActivity(it); true
+            } ?: false
+            "getCurrentApp" -> root?.packageName?.toString()
+            "getScreenSize" -> wm.maximumWindowMetrics.bounds.let {
+                JSONObject().put("width",it.width()).put("height",it.height())
+            }
+            "inputText" -> root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeUnless { it.isPassword }
+                ?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.getString(0))
+                }) ?: false
+            "findElement","clickElement" -> {
+                val q = a.optJSONObject(0)
+                val nodes = if (q?.has("id")==true) root?.findAccessibilityNodeInfosByViewId(q.getString("id"))
+                    else root?.findAccessibilityNodeInfosByText(q?.getString("text") ?: a.getString(0))
+                val node = nodes?.firstOrNull { it.isVisibleToUser && !it.isPassword }
+                if (name=="clickElement") node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+                else node?.let {
+                    val r = Rect().apply { it.getBoundsInScreen(this) }
+                    JSONObject().put("x",r.centerX()).put("y",r.centerY()).put("text",it.text?.toString()).put("id",it.viewIdResourceName)
+                }
+            }
+            else -> error("Unknown action")
+        }
+    }
+}

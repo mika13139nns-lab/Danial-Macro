@@ -1,0 +1,48 @@
+package dev.danial
+
+import java.io.*
+import java.util.zip.*
+
+fun child(dir: File, name: String, ext: String? = null): File {
+    require(name.isNotBlank() && name.length<=120 && !name.startsWith(".") &&
+        '/' !in name && '\\' !in name && (ext==null || name.endsWith(".$ext")))
+    return File(dir,name)
+}
+
+fun pack(dir: File, stream: OutputStream) {
+    ZipOutputStream(stream).use { zip ->
+        dir.listFiles()!!.filter { it.isFile && it.extension in listOf("js","png") }.forEach {
+            zip.putNextEntry(ZipEntry(it.name))
+            it.inputStream().use { input -> input.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
+}
+
+fun unpack(dir: File, stream: InputStream) {
+    check(dir.mkdir())
+    try {
+        ZipInputStream(stream).use { zip ->
+            val buf = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val dest = child(dir,entry.name)
+                require(dest.extension in listOf("js","png") && dest.createNewFile())
+                dest.outputStream().use { out ->
+                    while (true) {
+                        val n = zip.read(buf)
+                        if (n<0) break
+                        total += n
+                        require(total<=100_000_000 && (dest.extension!="js" || dest.length()+n<=4_000_000))
+                        out.write(buf,0,n)
+                    }
+                }
+            }
+            require(dir.listFiles()!!.any { it.extension=="js" })
+        }
+    } catch (t: Throwable) {
+        dir.deleteRecursively()
+        throw t
+    }
+}
