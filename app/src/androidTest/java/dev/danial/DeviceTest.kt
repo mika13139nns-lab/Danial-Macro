@@ -11,6 +11,34 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun liveNeedsApprovalAndSteersOnlyInMotion() {
+        val ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val code=ctx.assets.open("live.js").bufferedReader().use { it.readText() }
+        assertTrue(needsDevice(code))
+        val flags=mutableListOf<Boolean>()
+        val frames=listOf("[]","[1,0,0,0,0,10]","[2,3,-1,240,2,20]","[3,4,0,0,1,10]")
+        var i=0
+        try {
+            Engine().run(code) { name,raw ->
+                when(name) {
+                    "roadFrame" -> frames.getOrNull(i++) ?: throw Engine.Stop()
+                    "roadHold" -> { flags.add(org.json.JSONArray(raw).getBoolean(1));"true" }
+                    else -> "null"
+                }
+            }
+        } catch (_:Engine.Stop) {}
+        assertEquals(listOf(false,true,false),flags)
+    }
+
+    @Test fun blankScreensNeverSteer() {
+        val road=Road()
+        for(h in listOf(320,348,356)) {
+            road.update(IntArray(160*h),h,1000L,0,0)
+            assertEquals(0,road.state)
+            assertEquals(0,road.direction)
+        }
+    }
+
     @Test fun prepareWaitsForExplicitStart() {
         var calls=0
         try {

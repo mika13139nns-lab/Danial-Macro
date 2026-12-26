@@ -32,16 +32,21 @@ object Runner {
     fun tick() {
         if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000
     }
-    fun stop() { engine?.stop() }
+    fun stop() { engine?.stop();Live.end() }
     @Synchronized fun pause() {
         engine?.let {
             it.paused = !it.paused
+            Live.current?.pause(it.paused)
             status = if (it.paused) "Paused" else "Running"
         }
     }
     @Synchronized fun start(file: File, source:String, device: Boolean, network: Boolean, delay: Long, threshold: Double, vault: Vault?, allowRead:Boolean) {
         if (engine != null) return
         if (device) check(Control.current?.let { Control.connected(it) } == true) { "Accessibility disconnected" }
+        val live=if(device && source.contains("roadFrame")) checkNotNull(Live.current) {
+            "دوباره مجوز تصویر را بگیرید"
+        } else null
+        live?.begin()
         val js = Engine()
         engine = js
         started = SystemClock.elapsedRealtime()
@@ -58,6 +63,8 @@ object Runner {
                             output = (output+a.join(" ")+"\n").takeLast(16000)
                             null
                         }
+                        "roadFrame" -> checkNotNull(live).next()
+                        "roadHold" -> checkNotNull(live).applyTurn(a.getLong(0),a.optBoolean(1,false))
                         "sleep" -> { Thread.sleep(a.getLong(0)); null }
                         "read" -> { require(allowRead) { "Modules disabled" }; child(file.parentFile!!, a.getString(0),"js").readText() }
                         "chat" -> { require(network); checkNotNull(vault).chat(a.getJSONArray(0)) }
@@ -90,6 +97,7 @@ object Runner {
                     tick()
                     history = ("${file.name} • $result • ${seconds}s\n"+history).take(4096)
                     status = result
+                    if(live!=null && Live.current===live)Live.end()
                     engine = null
                 }
             }

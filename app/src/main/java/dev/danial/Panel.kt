@@ -119,14 +119,15 @@ class Panel(private val service: Control) {
             Runner.tick()
             val active=Runner.busy
             val paused=Runner.status=="Paused"
-            handle.text=when {paused -> "☰ Ⅱ"; active -> "☰ ●"; Runner.last!=null -> "☰ ▶"; else -> "☰"}
+            handle.textSize=if(active && Live.current!=null)11f else 14f
+            handle.text=when {paused -> "☰ Ⅱ"; active -> Live.current?.hint ?: "☰ ●"; Runner.last!=null -> "☰ ▶"; else -> "☰"}
             handle.setBackgroundColor(when {paused -> 0xff955605; active -> 0xff05745f; Runner.last!=null -> 0xff1458ae; else -> 0xff4841aa}.toInt())
             play.isEnabled=!active
             pauseKey.isEnabled=active
-            stopKey.isEnabled=active
+            stopKey.isEnabled=active || Live.current!=null
             pauseKey.text=if(paused)t("▶  ادامه","▶  Resume") else t("Ⅱ  مکث","Ⅱ  Pause")
             for(key in listOf(play,pauseKey,stopKey)) key.alpha=if(key.isEnabled)1f else .45f
-            row.postDelayed(this,350)
+            row.postDelayed(this,200)
         }
     }
     init {

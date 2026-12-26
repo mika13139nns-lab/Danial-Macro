@@ -44,11 +44,13 @@ class Control : AccessibilityService() {
         disconnect()
         super.onDestroy()
     }
+    val pulse by lazy { Pulse(this) }
     val wm get() = getSystemService(WindowManager::class.java)
     private var overlay: Panel? = null
     val showing get() = overlay != null
     fun panel(show: Boolean) {
         if (show == showing) return
+        if(!show) Live.end()
         overlay?.close()
         overlay = if (show) Panel(this) else null
     }

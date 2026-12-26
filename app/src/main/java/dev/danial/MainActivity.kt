@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     var chat by remember { mutableStateOf(false) }
     var modules by remember {mutableStateOf(false)}
     var online by remember { mutableStateOf(false) }
+    var liveRequested by remember { mutableStateOf(false) }
     var required by remember { mutableStateOf(false) }
     var control by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
@@ -93,7 +94,9 @@ class MainActivity : ComponentActivity() {
         if(next>=0) page=next
         if(next == -2) {
             refresh()
-            required=needsDevice(file.readText())
+            val script=file.readText()
+            liveRequested=script.contains("roadFrame")
+            required=liveRequested || needsDevice(script)
             control=false
             permissions=false;modules=false;online=false;chat=false
             ask=true
@@ -119,6 +122,7 @@ class MainActivity : ComponentActivity() {
         runCatching(block).onFailure { error=it.message ?: "Error" }
     }
     fun open(f:File) {
+        if(!Runner.busy) Live.end()
         error=""
         draft.bind(f)
         filename=f.name
@@ -128,6 +132,23 @@ class MainActivity : ComponentActivity() {
         page=2
         version++
         Runner.last=null
+    }
+    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val capturePermission=rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+        val action=waiting
+        waiting=null
+        val data=result.data
+        if(result.resultCode==android.app.Activity.RESULT_OK && data!=null && action!=null && Control.connected(ctx)) {
+            guard {
+                Runner.prepare(action,t("در بازی «شروع اسکریپت» را بزنید.","Tap Start script inside the game."))
+                try {
+                    checkNotNull(ctx.startForegroundService(Intent(ctx,Live::class.java).putExtra("grant",data)))
+                } catch(e:Exception) {
+                    Runner.last=null
+                    throw e
+                }
+            }
+        } else error=t("تصویر فعال نشد. دسترسی‌پذیری و مجوز تصویر را بررسی کنید.","Check screen consent and accessibility.")
     }
     val save = rememberLauncherForActivityResult(CreateDocument("application/zip")) { uri ->
         if(uri!=null) scope.launch {
@@ -199,6 +220,16 @@ class MainActivity : ComponentActivity() {
                     if(error.isNotEmpty()) TextButton({error=""}) { Text(error,color=MaterialTheme.colorScheme.error) }
                     when(page) {
                         0 -> {
+                            Button({ guard {
+                                val code=ctx.assets.open("live.js").bufferedReader().use{it.readText()}
+                                val existing=File(root,"Live/main.js")
+                                val target=if(existing.isFile && existing.readText()==code) existing else {
+                                    val folder=availableProject(root,"Live")
+                                    check(folder.mkdir())
+                                    File(folder,"main.js").apply { writeText(code) }
+                                }
+                                open(target)
+                            } },Modifier.fillMaxWidth(),enabled=!Runner.busy) { Text(t("رانندگی زنده","Live driving")) }
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp)) {
                                     Text(if(connected)t("✓  دسترسی‌پذیری متصل است","✓ Accessibility connected")
@@ -274,7 +305,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.5")
+                            Text("makro-god 0.1.6")
                         }
                     }
                     if(page==2 || page==5) {
@@ -301,8 +332,8 @@ class MainActivity : ComponentActivity() {
                 }})
             if(showSettings) AlertDialog(onDismissRequest={showSettings=false},
                 title={Text(t("اتصال سرویس لازم است","Service required"))},
-                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.5 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
-                    "Enable makro-god 0.1.5 in Accessibility. It can read and control your screen."))},
+                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.6 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
+                    "Enable makro-god 0.1.6 in Accessibility. It can read and control your screen."))},
                 confirmButton={Button({showSettings=false;settings()}) {Text(t("باز کردن تنظیمات","Open settings"))}},
                 dismissButton={TextButton({showSettings=false}) { Text(t("لغو","Cancel")) }})
             if(ask) AlertDialog(onDismissRequest={ask=false},title={Text(filename)},text={
@@ -311,6 +342,8 @@ class MainActivity : ComponentActivity() {
                     if(!connected) TextButton({settings()}) {Text(t("رفتن به دسترسی‌پذیری","Open Accessibility settings"))}
                     Text(t("فقط برای کد مطمئن اجازه بده. مجوزها برای این اجرا و تکرار از منوست.",
                         "Allow trusted code only. Applies to this run and panel replay."))
+                    if(liveRequested) Text(t("اندروید برای اشتراک کل صفحه اجازه می‌گیرد. نمونهٔ رانندگی تصویر را روی گوشی تحلیل می‌کند. با توقف، اشتراک پایان می‌یابد.",
+                        "Share the entire screen via Android. The driving sample analyzes it locally. Stop ends sharing."))
                     if(required) Text(t("اجرا فقط با «شروع اسکریپت» در منوی شناور آغاز می‌شود.","Run only starts from Start script in the floating menu."),style=MaterialTheme.typography.bodySmall)
                     if(required) {
                         Text(t("با تأیید، این کد می‌تواند صفحه را بخواند، عکس بگیرد و لمس کند.",
@@ -335,12 +368,22 @@ class MainActivity : ComponentActivity() {
                     val source=approved.readText()
                     val waitMs=delay.toLong()
                     val score=threshold.toDouble()
-                    if(d) checkNotNull(Control.current).panel(true)
+                    check(Live.current==null) { t("ابتدا در منوی شناور توقف را بزنید.","Stop the live session first.") }
+                    if(d && !liveRequested) checkNotNull(Control.current).panel(true)
                     val run: () -> Unit = {
                         check(approved.isFile && approved.readText()==source) { "Script changed. Confirm again." }
                         Runner.start(approved,source,d,n,waitMs,score,vault,allowRead)
                     }
-                    if(d) {
+                    if(liveRequested) {
+                        Control.current?.panel(false)
+                        Runner.last=null
+                        waiting=run
+                        val mgr=ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                        val prompt=if(android.os.Build.VERSION.SDK_INT>=34)
+                            mgr.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                        else mgr.createScreenCaptureIntent()
+                        capturePermission.launch(prompt)
+                    } else if(d) {
                         val msg=t("آماده است. در بازی منوی شناور را باز کنید و «شروع اسکریپت» را بزنید.",
                             "Ready. Open the floating menu in the game and tap Start script.")
                         Runner.prepare(run,msg)
@@ -355,6 +398,7 @@ class MainActivity : ComponentActivity() {
                 }
             }) {Text(when {
                 (control || required) && !connected -> t("تنظیمات","Settings")
+                liveRequested -> t("اجازهٔ تصویر زنده","Allow live capture")
                 control || required -> t("اجازه و آماده‌سازی","Allow and prepare")
                 else -> t("تأیید و اجرا","Confirm run")
             })} },
