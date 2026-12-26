@@ -115,9 +115,11 @@ class MainActivity : ComponentActivity() {
     var delete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun guard(block:()->Unit) {
+        error=""
         runCatching(block).onFailure { error=it.message ?: "Error" }
     }
     fun open(f:File) {
+        error=""
         draft.bind(f)
         filename=f.name
         project=f.parentFile!!.name
@@ -140,12 +142,12 @@ class MainActivity : ComponentActivity() {
                     ctx.contentResolver.openInputStream(uri)!!.use { input ->
                         if (name.endsWith(".js") || name.endsWith(".png")) {
                             val dest=child(dir,name)
-                            check(dest.createNewFile())
+                            check(dest.createNewFile()) { t("اسم فایل تکراری است. نام دیگری بدهید.","File exists. Choose a different name.") }
                             try { dest.outputStream().use { input.copyTo(it) } }
                             catch (e:Exception) { dest.delete(); throw e }
                             if(name.endsWith(".js")) dest else file
                         } else {
-                            val folder=child(root,name)
+                            val folder=availableProject(root,name.trim())
                             unpack(folder,input)
                             File(folder,"main.js").takeIf { it.isFile } ?: folder.listFiles()!!.first { it.extension=="js" }
                         }
@@ -188,7 +190,11 @@ class MainActivity : ComponentActivity() {
                         }
                         Button({Runner.stop()},Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(t("توقف","Stop")) }
                     } else if(page==0 || page==2 || page==5) {
-                        Button({guard { navigate(-2) }},Modifier.fillMaxWidth()) { Text(t("▶  اجرای فایل","▶  Run file")) }
+                        Button({guard { navigate(-2) }},Modifier.fillMaxWidth()) { Text(t("آماده‌سازی / اجرا","Prepare / run")) }
+                    }
+                    if(!Runner.busy && Runner.last!=null) {
+                        Text(t("برای اجرا در بازی، ☰ و بعد «شروع اسکریپت» را بزنید.",
+                            "In the game, tap ☰ then Start script."),color=MaterialTheme.colorScheme.primary)
                     }
                     if(error.isNotEmpty()) TextButton({error=""}) { Text(error,color=MaterialTheme.colorScheme.error) }
                     when(page) {
@@ -217,10 +223,10 @@ class MainActivity : ComponentActivity() {
                         1 -> {
                             OutlinedTextField(name,{name=it},label={Text(t("نام جدید یا جستجو","New name or search"))})
                             Strip {
-                                Button({guard { val d=child(root,name); check(d.mkdir());open(child(d,"main.js")) }}) { Text(t("پروژه جدید","New project")) }
-                                Button({guard { val f=child(dir,name,"js");check(f.createNewFile());open(f) }}) { Text("+ JS") }
-                                Button({guard { val d=child(root,name);check(!d.exists() && dir.renameTo(d));open(File(d,filename)) }}) { Text(t("تغییر نام","Rename")) }
-                                Button({guard { val d=child(root,name);check(!d.exists() && dir.copyRecursively(d));open(File(d,filename)) }}) { Text(t("کپی","Copy")) }
+                                Button({guard { val d=child(root,name); check(d.mkdir()) { t("نام پروژه قبلاً استفاده شده یا معتبر نیست","Project name already used or invalid") };open(child(d,"main.js")) }}) { Text(t("پروژه جدید","New project")) }
+                                Button({guard { val f=child(dir,name,"js");check(f.createNewFile()) { t("نام فایل تکراری است","File already exists") };open(f) }}) { Text("+ JS") }
+                                Button({guard { val d=child(root,name);check(!d.exists() && dir.renameTo(d)) { t("تغییر نام ممکن نیست","Cannot rename project") };open(File(d,filename)) }}) { Text(t("تغییر نام","Rename")) }
+                                Button({guard { val d=child(root,name);check(!d.exists() && dir.copyRecursively(d)) { t("کپی ممکن نیست","Cannot copy project") };open(File(d,filename)) }}) { Text(t("کپی","Copy")) }
                                 TextButton({delete=true}) { Text(t("حذف","Delete")) }
                             }
                             Text(t("برای ورود JS یا PNG نام با پسوند و برای ZIP نام پروژه را بنویسید.","Enter a .js or .png filename, or a project name for ZIP."))
@@ -268,7 +274,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.4")
+                            Text("makro-god 0.1.5")
                         }
                     }
                     if(page==2 || page==5) {
@@ -295,8 +301,8 @@ class MainActivity : ComponentActivity() {
                 }})
             if(showSettings) AlertDialog(onDismissRequest={showSettings=false},
                 title={Text(t("اتصال سرویس لازم است","Service required"))},
-                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.4 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
-                    "Enable makro-god 0.1.4 in Accessibility. It can read and control your screen."))},
+                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.5 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
+                    "Enable makro-god 0.1.5 in Accessibility. It can read and control your screen."))},
                 confirmButton={Button({showSettings=false;settings()}) {Text(t("باز کردن تنظیمات","Open settings"))}},
                 dismissButton={TextButton({showSettings=false}) { Text(t("لغو","Cancel")) }})
             if(ask) AlertDialog(onDismissRequest={ask=false},title={Text(filename)},text={
@@ -305,7 +311,7 @@ class MainActivity : ComponentActivity() {
                     if(!connected) TextButton({settings()}) {Text(t("رفتن به دسترسی‌پذیری","Open Accessibility settings"))}
                     Text(t("فقط برای کد مطمئن اجازه بده. مجوزها برای این اجرا و تکرار از منوست.",
                         "Allow trusted code only. Applies to this run and panel replay."))
-                    if(required) Text(t("این فایل از کنترل صفحه استفاده می‌کند.","This file uses screen control."),style=MaterialTheme.typography.bodySmall)
+                    if(required) Text(t("اجرا فقط با «شروع اسکریپت» در منوی شناور آغاز می‌شود.","Run only starts from Start script in the floating menu."),style=MaterialTheme.typography.bodySmall)
                     if(required) {
                         Text(t("با تأیید، این کد می‌تواند صفحه را بخواند، عکس بگیرد و لمس کند.",
                             "Confirming allows screen reading, capture and gestures."))
@@ -334,14 +340,22 @@ class MainActivity : ComponentActivity() {
                         check(approved.isFile && approved.readText()==source) { "Script changed. Confirm again." }
                         Runner.start(approved,source,d,n,waitMs,score,vault,allowRead)
                     }
-                    run()
-                    Runner.last=run
+                    if(d) {
+                        val msg=t("آماده است. در بازی منوی شناور را باز کنید و «شروع اسکریپت» را بزنید.",
+                            "Ready. Open the floating menu in the game and tap Start script.")
+                        Runner.prepare(run,msg)
+                        android.widget.Toast.makeText(ctx,msg,android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        Runner.last=null
+                        run()
+                    }
+                    error=""
                     ask=false
                     if(page==0 && !d) page=5
                 }
             }) {Text(when {
                 (control || required) && !connected -> t("تنظیمات","Settings")
-                control || required -> t("اجازه و اجرا","Allow and run")
+                control || required -> t("اجازه و آماده‌سازی","Allow and prepare")
                 else -> t("تأیید و اجرا","Confirm run")
             })} },
                 dismissButton={TextButton({ask=false}) {Text(t("لغو","Cancel"))}})

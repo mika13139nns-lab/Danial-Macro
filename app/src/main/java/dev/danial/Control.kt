@@ -90,7 +90,12 @@ class Control : AccessibilityService() {
             "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
             "tap" -> tap()
             "doubleTap" -> tap() && run { Thread.sleep(90); tap() }
-            "longPress" -> touch(a.getInt(0).toFloat(),a.getInt(1).toFloat(),a.getLong(2))
+            "longPress" -> {
+                // Optional foreground and freshness checks after a possible pause.
+                if (a.length() >= 5 && (root?.packageName?.toString() != a.getString(3) ||
+                        System.currentTimeMillis()-a.getLong(4) !in 0L..550L)) false
+                else touch(a.getInt(0).toFloat(),a.getInt(1).toFloat(),a.getLong(2))
+            }
             "swipe" -> touch(a.getInt(0).toFloat(),a.getInt(1).toFloat(),a.getLong(4),
                 a.getInt(2).toFloat() to a.getInt(3).toFloat())
             "launchApp" -> packageManager.getLaunchIntentForPackage(a.getString(0))?.let {

@@ -11,6 +11,31 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun prepareWaitsForExplicitStart() {
+        var calls=0
+        try {
+            Runner.prepare({calls++},"Ready")
+            assertEquals(0,calls)
+            assertFalse(Runner.busy)
+            assertTrue(Runner.startPrepared())
+            assertEquals(1,calls)
+            Runner.last=null
+            assertFalse(Runner.startPrepared())
+        } finally { Runner.last=null }
+    }
+
+    @Test fun duplicateImportPreservesProject() {
+        val root=java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,"import-"+System.nanoTime())
+        try {
+            val old=java.io.File(root,"ShabGoriz")
+            assertTrue(old.mkdirs())
+            val next=availableProject(root,"ShabGoriz")
+            assertEquals("ShabGoriz-2",next.name)
+            assertTrue(old.isDirectory)
+            assertFalse(next.exists())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun saveOnlyAfterConfirmation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

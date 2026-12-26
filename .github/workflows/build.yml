@@ -66,7 +66,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
   install-arm64:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.1.4')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.1.5')
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -85,12 +85,12 @@ jobs:
             adb shell getprop ro.product.cpu.abilist | tee cpus.txt
             grep -q arm64-v8a cpus.txt
             adb install makro-god-arm64.apk
-            adb shell pm path dev.danial.macro.v014 | grep 'package:'
-            adb shell am start -W -n dev.danial.macro.v014/dev.danial.MainActivity
+            adb shell pm path dev.danial.macro.v015 | grep 'package:'
+            adb shell am start -W -n dev.danial.macro.v015/dev.danial.MainActivity
             sleep 5
-            adb shell pidof dev.danial.macro.v014
+            adb shell pidof dev.danial.macro.v015
   publish:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.1.4')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.1.5')
     needs: [apk, device, install-arm64]
     runs-on: ubuntu-latest
     permissions:
@@ -121,8 +121,8 @@ jobs:
         run: |
           set -eu
           tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF" == refs/heads/release/v0.1.4 ]]; then tag=v0.1.4; fi
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "makro-god $tag" --notes 'برای نصب یک فایل APK انتخاب کنید. arm64 برای بیشتر گوشی‌ها، x86 برای پردازنده‌های اینتل ۳۲ و ۶۴ بیتی و universal برای هر چهار معماری است. فایل starter نمونهٔ قابل ورود به برنامه و source پروژهٔ اندروید است. ساخت Release با امضای موقت آزمایشی است. نصب مستقیم روی بیلدهای قبلی با امضای متفاوت ممکن نیست. نسخهٔ ۰٫۱٫۴ کنار نسخهٔ قبل نصب می‌شود. از پروژه‌ها خروجی ZIP بگیرید و در برنامهٔ جدید وارد کنید.' makro-god-*.apk makro-god-source.zip makro-god-starter.zip SHA256SUMS.txt
+          if [[ "$GITHUB_REF" == refs/heads/release/v0.1.5 ]]; then tag=v0.1.5; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "makro-god $tag" --notes 'برای نصب یک فایل APK انتخاب کنید. arm64 برای بیشتر گوشی‌ها، x86 برای پردازنده‌های اینتل ۳۲ و ۶۴ بیتی و universal برای هر چهار معماری است. فایل starter نمونهٔ قابل ورود به برنامه و source پروژهٔ اندروید است. ساخت Release با امضای موقت آزمایشی است. نصب مستقیم روی بیلدهای قبلی با امضای متفاوت ممکن نیست. نسخهٔ ۰٫۱٫۵ کنار نسخهٔ قبل نصب می‌شود. از پروژه‌ها خروجی ZIP بگیرید و در برنامهٔ جدید وارد کنید.' makro-god-*.apk makro-god-source.zip makro-god-starter.zip SHA256SUMS.txt
           gh release download "$tag" -D check
           cmp SHA256SUMS.txt check/SHA256SUMS.txt
           (cd check && sha256sum -c SHA256SUMS.txt)

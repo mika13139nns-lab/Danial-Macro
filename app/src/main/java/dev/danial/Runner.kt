@@ -14,7 +14,20 @@ object Runner {
     var started = 0L
     var seconds by mutableLongStateOf(0)
     @Volatile var selected:File?=null
-    var last: (() -> Unit)? = null
+    var last by mutableStateOf<(() -> Unit)?>(null)
+    fun prepare(run: () -> Unit, message: String) {
+        check(!busy) { "Stop the active script first" }
+        last=run
+        seconds=0
+        status="Idle"
+        output=message
+    }
+    fun startPrepared(): Boolean {
+        if(busy) return false
+        val run=last ?: return false
+        run()
+        return true
+    }
     val busy get() = status == "Running" || status == "Paused"
     fun tick() {
         if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000

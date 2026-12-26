@@ -101,15 +101,15 @@ class Panel(private val service: Control) {
             .setAction("dev.danial.SHOW_HOME"))
     }
     private val handle=button("☰") { expand(!expanded) }
-    private val play=button(t("▶  شروع","▶  Start")) {
+    private val play=button(t("▶  شروع اسکریپت","▶  Start script")) {
         val replay=Runner.last
         if(replay==null) {
             Toast.makeText(service,t("اول اجرا را در برنامه تأیید کنید","Approve a run in the app first"),Toast.LENGTH_LONG).show()
             home()
         } else {
-            check(Control.connected(service))
+            check(Control.connected(service)) { t("دسترسی‌پذیری قطع است","Accessibility disconnected") }
             expand(false)
-            replay()
+            Runner.startPrepared()
         }
     }
     private val pauseKey=button("") { Runner.pause() }
@@ -119,8 +119,8 @@ class Panel(private val service: Control) {
             Runner.tick()
             val active=Runner.busy
             val paused=Runner.status=="Paused"
-            handle.text=when {paused -> "☰ Ⅱ"; active -> "☰ ●"; else -> "☰"}
-            handle.setBackgroundColor(when {paused -> 0xff955605; active -> 0xff05745f; else -> 0xff4841aa}.toInt())
+            handle.text=when {paused -> "☰ Ⅱ"; active -> "☰ ●"; Runner.last!=null -> "☰ ▶"; else -> "☰"}
+            handle.setBackgroundColor(when {paused -> 0xff955605; active -> 0xff05745f; Runner.last!=null -> 0xff1458ae; else -> 0xff4841aa}.toInt())
             play.isEnabled=!active
             pauseKey.isEnabled=active
             stopKey.isEnabled=active
