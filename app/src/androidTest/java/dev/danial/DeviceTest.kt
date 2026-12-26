@@ -36,7 +36,7 @@ class DeviceTest {
             val now=1150L+i*33
             road.update(frame,348,now,0,9)
             if(road.nitro) {
-                assertTrue(road.duration in 380..1850)
+                assertEquals(380,road.duration)
                 assertFalse(boost)
                 boost=true
                 road.committed(now,road.direction,road.duration)
@@ -45,12 +45,53 @@ class DeviceTest {
         assertTrue(boost)
     }
 
+    @Test fun frontTakesPriorityAndCannotCauseEndlessCircles() {
+        for(side in intArrayOf(-1,1)) {
+            val road=Road()
+            val frame=IntArray(160*348)
+            fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {
+                for(i in x until x+w)for(j in y until y+h)frame[j*160+i]=c
+            }
+            fun car(x:Int,y:Int,color:Int) {
+                box(x-5,y-7,11,15,color)
+                box(x-3,y-5,7,11,0xfefeff)
+            }
+            var spent=0
+            repeat(32) { i ->
+                frame.fill(0)
+                box(25,295,2,8,0xffffff)
+                box(132,295,2,8,0xffffff)
+                box(67,290,15,2,0xfad23e)
+                box(73,297,12,4,0xffffff)
+                box(76,170,9,19,0xfad23e)
+                box(76,170,9,3,0xf02013)
+                box(76,186,9,3,0xfffdff)
+                car(80+side*10,240-i%6,0xe33666)
+                car(80,137+i%6,0x366fcf)
+                val now=5000L+i*33
+                road.update(frame,348,now,0,9)
+                if(i>0)assertTrue(road.frontal)
+                assertFalse(road.nitro)
+                if(i==1)assertEquals(side,road.direction)
+                if(road.direction!=0){
+                    assertEquals(side,road.direction)
+                    assertTrue(road.duration in 40..158)
+                    spent+=road.duration
+                    road.committed(now,road.direction,road.duration)
+                }
+            }
+            assertTrue(spent in 1..530)
+        }
+    }
+
     @Test fun liveNeedsApprovalAndSteersOnlyInMotion() {
         val ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val code=ctx.assets.open("live.js").bufferedReader().use { it.readText() }
         assertTrue(needsDevice(code))
         val flags=mutableListOf<Boolean>()
-        val frames=listOf("[]","[1,0,0,0,0,10]","[2,3,-1,240,2,20]","[3,4,0,0,1,10]")
+        val frames=listOf("[]","[1,0,0,0,0,10,false,false]","[2,3,-1,158,2,20,true,false]",
+            "[3,4,0,0,1,10,false,false]","[4,3,1,380,2,10,true,true]",
+            "[5,3,1,380,2,10,false,true]","[6,3,-1,1250,1,9,false,false]")
         var i=0
         try {
             Engine().run(code) { name,raw ->
@@ -61,7 +102,7 @@ class DeviceTest {
                 }
             }
         } catch (_:Engine.Stop) {}
-        assertEquals(listOf(false,true,false),flags)
+        assertEquals(listOf(false,true,false,false,true,false),flags)
     }
 
     @Test fun blankScreensNeverSteer() {

@@ -13,7 +13,7 @@ class Pulse(private val control: Control) {
     }
     fun request(side:Int,x:Float,y:Float,ms:Int,at:Long,valid:()->Boolean):Boolean {
         if(held!=0 || at<restUntil || (side==previous && at<sameAfter) || !valid())return false
-        val span=ms.coerceIn(4,1850)
+        val span=if(ms==380)380 else ms.coerceIn(4,158)
         held=side
         return try {
             if(!valid() || Live.current?.foreground(control)!=true || !valid())false
@@ -21,12 +21,8 @@ class Pulse(private val control: Control) {
         } finally {
             val now=Live.time()
             previous=side
-            restUntil=now+if(span>=380)130L else 58L
-            sameAfter=now+when {
-                span>=1000 -> 700L
-                span>=380 -> 360L
-                else -> 90L
-            }
+            restUntil=now+if(span>=380)120L else 35L
+            sameAfter=now+if(span>=380)240L else 45L
             held=0
         }
     }

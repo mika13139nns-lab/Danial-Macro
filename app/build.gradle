@@ -8,11 +8,11 @@ android {
  compileSdk 35
  defaultConfig {
   testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-  applicationId 'dev.danial.macro.v018'
+  applicationId 'dev.danial.macro.v019'
   minSdk 31
   targetSdk 35
-  versionCode 9
-  versionName '0.1.8'
+  versionCode 10
+  versionName '0.1.9'
  }
  flavorDimensions 'cpu'
  productFlavors {

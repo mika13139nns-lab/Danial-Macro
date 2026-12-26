@@ -48,10 +48,11 @@ class Live : Service() {
     @Volatile private var lastRead=0L
     private var detectorGeneration=-1
     private var lastTimestamp=0L
+    private var alertUntil=0L
     private val newest=AtomicReference<Decision?>()
     @Volatile private var delivered: Decision?=null
     private data class Decision(val id:Long,val at:Long,val gen:Int,val mode:Int,
-        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean)
+        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean,val front:Boolean)
     private val callback=object:MediaProjection.Callback(){
         override fun onStop(){ finishSession() }
     }
@@ -157,7 +158,7 @@ class Live : Service() {
         val pulse=Control.current?.pulse ?: return
         synchronized(road){ road.update(buf,h,captured,pulse.held,(time()-captured).toInt()) }
         if(!running || gen!=generation || suspended)return
-        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro)
+        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro,road.frontal)
         newest.set(item)
         if(item.mode==0 || item.mode==1 || item.mode==4)pulse.release()
     }
@@ -168,14 +169,15 @@ class Live : Service() {
             if(f!=null && f.gen==generation && time()-f.at<=100){
                 val age=time()-f.at
                 delivered=f
+                if(f.front && f.mode==3)alertUntil=time()+350
                 hint=when(f.mode){
                     0->"فلش؟"
                     1->"ماشین؟"
                     2->"ثابت"
                     4->"دستی"
-                    else->"${age}ms"
+                    else->if(time()<alertUntil)"جلو" else "${age}ms"
                 }
-                return JSONArray().put(f.id).put(f.mode).put(f.side).put(f.duration).put(f.cars).put(age)
+                return JSONArray().put(f.id).put(f.mode).put(f.side).put(f.duration).put(f.cars).put(age).put(f.front).put(f.nitro)
             }
             Thread.sleep(5)
         }
@@ -190,7 +192,7 @@ class Live : Service() {
             return false
         }
         val newer=newest.get()
-        if(newer!=null && (newer.mode!=3 || newer.side!=f.side)){ c.pulse.release();return false }
+        if(newer!=null && (newer.mode!=3 || newer.side!=f.side || (f.nitro && !newer.nitro))){ c.pulse.release();return false }
         val x=screenWidth*(if(f.side<0)1f else 5f)/6f
         val y=(f.row+.5f)*screenWidth/160f
         if(!foreground(c) || !valid(f)) {
@@ -201,7 +203,11 @@ class Live : Service() {
         val detector=road
         val started=time()
         if(f.nitro)hint="شتاب"
-        val ok=c.pulse.request(f.side,x,y,f.duration,f.at) { valid(f) }
+        val ok=c.pulse.request(f.side,x,y,f.duration,f.at) {
+            val latest=newest.get()
+            valid(f) && (latest==null || (latest.mode==3 && latest.side==f.side &&
+                (!f.nitro || latest.nitro)))
+        }
         if(ok)synchronized(detector){ detector.committed(started,f.side,f.duration) }
         return ok
     }
