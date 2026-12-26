@@ -171,7 +171,7 @@ public final class Road {
     private final double[] xs=new double[8],ys=new double[8],vx=new double[8],vy=new double[8];
     private double risk(int dir,int degrees,int held,double latency){
         double seconds=toRadians(degrees)/rate;
-        double a=angle,x=0,y=0,cost=.016*degrees,peak=0,trap=0;
+        double a=angle,x=0,y=0,cost=.004*degrees,peak=0,trap=0;
         if(dir!=0 && held!=0 && dir!=held)cost+=3;
         for(int i=0;i<count;i++){
             Car p=cars.get(i);
@@ -180,7 +180,7 @@ public final class Road {
             vx[i]=p.vx;vy[i]=p.vy;
         }
         final double dt=.05;
-        for(int k=0;k<max(16,(int)ceil((seconds+.35)/dt));k++){
+        for(int k=0;k<(int)ceil((2*PI/rate+.35)/dt);k++){
             double turn=min(dt,max(0,seconds-k*dt)), da=turn*dir*rate;
             double v=seconds>=.38 ? 132 : 110;
             x+=92*turn*cos(a+da*.5)+(dt-turn)*v*cos(a+da);
@@ -190,8 +190,11 @@ public final class Road {
             for(int i=0;i<count;i++){
                 xs[i]+=vx[i]*dt;ys[i]+=vy[i]*dt;
                 double dx=x-xs[i],dy=y-ys[i],d=sqrt(dx*dx+dy*dy);
-                double force=10/max(12,d);
-                vx[i]=.91*vx[i]+force*dx;vy[i]=.91*vy[i]+force*dy;
+                double force=2.2/max(12,d);
+                vx[i]=.982*vx[i]+force*dx;vy[i]=.982*vy[i]+force*dy;
+                if(k*dt>=seconds && k*dt<seconds+.25 && d<70 && dx*cos(a)+dy*sin(a)<0)
+                    cost+=.02*(70-d);
+                if(k==Math.ceil(seconds/dt) && d<95 && dx*cos(a)+dy*sin(a)<0)cost+=.14*(95-d);
                 if(d<40)cost+=decay*.016*(40-d)*(40-d);
                 if(d<21)peak=max(peak,decay*(800+3*(21-d)*(21-d)));
                 if(d>33 && k<12)for(int j=0;j<i;j++){
@@ -216,7 +219,7 @@ public final class Road {
         }
         pursuit=closing?min(4,pursuit+1):0;
         if(held!=0)return;
-        boolean boost=pursuit>=2 && now>=boostAfter && now-lastTurn>200;
+        boolean boost=pursuit>=2 && now>=boostAfter && now-lastTurn>55;
         boolean bend=rear>0 && now-lastTurn>(rear>=2?600:950);
         if(count==0)return;
         double straight=risk(0,0,held,latency);
@@ -230,6 +233,7 @@ public final class Road {
                 if(boost && toRadians(deg)/rate>=.38)score-=8;
                 if(bend && deg<42)score+=(42-deg)*.13;
                 if(urgent && deg>=90 && deg<=120)score-=2;
+                if(deg==180)score-=.45;
                 if(side!=preferred && now-lastTurn<350)score+=1.2;
                 if(score+.04<best){best=score;direction=side;target=deg;}
             }
@@ -241,6 +245,7 @@ public final class Road {
             if(boost && toRadians(deg)/rate>=.38)score-=8;
                 if(bend && deg<42)score+=(42-deg)*.13;
             if(urgent && deg>=90 && deg<=120)score-=2;
+                if(deg==180)score-=.45;
             if(direction!=preferred && now-lastTurn<350)score+=1.2;
             if(score<best){target=deg;best=score;}
         }
@@ -257,6 +262,7 @@ public final class Road {
         pixels=frame;height=h;mid=(int)round(h*.526);
         int mode=hud();
         if(mode==0){
+            pursuit=0;
             if(++missed>=2)row=0;
             good=0;prior.clear();return;
         }
@@ -264,7 +270,7 @@ public final class Road {
         if(mode==2 && held==0){state=4;good=0;return;}
         state=1;
         double dt=(now-observed)*.001,old=angle;
-        if(!player(good>0?dt:0)){good=0;prior.clear();return;}
+        if(!player(good>0?dt:0)){pursuit=good=0;prior.clear();return;}
         if(held!=0 && dt>.02 && dt<.14){
             double measured=held*atan2(sin(angle-old),cos(angle-old))/dt;
             if(measured>3.4 && measured<6.0)rate=.93*rate+.07*measured;
