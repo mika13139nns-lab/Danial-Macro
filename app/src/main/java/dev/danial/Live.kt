@@ -43,7 +43,7 @@ class Live : Service() {
         private set
     private var screenWidth=0
     private var screenHeight=0
-    private var road=Road()
+    @Volatile private var road=Road()
     private var serial=0L
     @Volatile private var lastRead=0L
     private var detectorGeneration=-1
@@ -51,7 +51,7 @@ class Live : Service() {
     private val newest=AtomicReference<Decision?>()
     @Volatile private var delivered: Decision?=null
     private data class Decision(val id:Long,val at:Long,val gen:Int,val mode:Int,
-        val row:Int,val side:Int,val duration:Int,val cars:Int)
+        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean)
     private val callback=object:MediaProjection.Callback(){
         override fun onStop(){ finishSession() }
     }
@@ -155,9 +155,9 @@ class Live : Service() {
             }
         }
         val pulse=Control.current?.pulse ?: return
-        road.update(buf,h,captured,pulse.held,(time()-captured).toInt())
+        synchronized(road){ road.update(buf,h,captured,pulse.held,(time()-captured).toInt()) }
         if(!running || gen!=generation || suspended)return
-        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count)
+        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro)
         newest.set(item)
         if(item.mode==0 || item.mode==1 || item.mode==4)pulse.release()
     }
@@ -198,8 +198,12 @@ class Live : Service() {
             c.pulse.release()
             return false
         }
-        c.pulse.request(f.side,x,y,f.duration,f.at) { valid(f) }
-        return true
+        val detector=road
+        val started=time()
+        if(f.nitro)hint="شتاب"
+        val ok=c.pulse.request(f.side,x,y,f.duration,f.at) { valid(f) }
+        if(ok)synchronized(detector){ detector.committed(started,f.side,f.duration) }
+        return ok
     }
     private fun valid(f:Decision)=running && !suspended && generation==f.gen && time()-f.at in 0L..125L
     fun foreground(c:Control):Boolean {

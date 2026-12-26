@@ -11,6 +11,40 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun approachingPursuersCanTriggerDrift() {
+        val frame=IntArray(160*348)
+        fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {
+            for(i in x until x+w)for(j in y until y+h)frame[j*160+i]=c
+        }
+        fun car(x:Int,y:Int) {
+            box(x-5,y-7,11,15,0x366fcf)
+            box(x-3,y-5,7,11,0xfefeff)
+        }
+        box(25,295,2,8,0xffffff)
+        box(132,295,2,8,0xffffff)
+        box(67,290,15,2,0xfad23e)
+        box(73,297,12,4,0xffffff)
+        box(76,170,8,18,0xfad23e)
+        box(76,170,8,2,0xf02013)
+        box(76,186,8,2,0xfffdff)
+        val road=Road()
+        var boost=false
+        for(i in 0..15) {
+            box(60,103,50,50,0)
+            car(72,114+i)
+            car(91,127+i)
+            val now=1150L+i*33
+            road.update(frame,348,now,0,9)
+            if(road.nitro) {
+                assertTrue(road.duration in 380..1850)
+                assertFalse(boost)
+                boost=true
+                road.committed(now,road.direction,road.duration)
+            }
+        }
+        assertTrue(boost)
+    }
+
     @Test fun liveNeedsApprovalAndSteersOnlyInMotion() {
         val ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val code=ctx.assets.open("live.js").bufferedReader().use { it.readText() }

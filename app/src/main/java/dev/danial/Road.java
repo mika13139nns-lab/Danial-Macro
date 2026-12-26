@@ -11,7 +11,13 @@ public final class Road {
     private long observed, changed, lastTurn;
     private int preferred=1;
     public int state, direction, duration, count, keyY;
-    public boolean moving;
+    public boolean moving, nitro;
+    private long boostAfter;
+    private int pursuit;
+    public void committed(long now, int side, int ms){
+        lastTurn=now; preferred=side;
+        if(ms>=380)boostAfter=now+ms+1100;
+    }
     private static final class Car {
         double x,y,vx,vy,dist,rank;
         int n=1;
@@ -176,7 +182,7 @@ public final class Road {
         final double dt=.05;
         for(int k=0;k<max(16,(int)ceil((seconds+.35)/dt));k++){
             double turn=min(dt,max(0,seconds-k*dt)), da=turn*dir*rate;
-            double v=seconds>=.345 ? 132 : 110;
+            double v=seconds>=.38 ? 132 : 110;
             x+=92*turn*cos(a+da*.5)+(dt-turn)*v*cos(a+da);
             y+=92*turn*sin(a+da*.5)+(dt-turn)*v*sin(a+da);
             a+=da;
@@ -198,21 +204,30 @@ public final class Road {
         return cost+peak-trap;
     }
     private void plan(long now,int held,double latency){
-        int rear=0;boolean urgent=false;
+        int rear=0;boolean urgent=false, closing=false;
         for(Car c:cars){
             if(c.dist<85 && c.x*cos(angle)+c.y*sin(angle)<-9)rear++;
             if(c.dist<36)urgent=true;
+            double back=-(c.x*cos(angle)+c.y*sin(angle));
+            double lateral=abs(c.y*cos(angle)-c.x*sin(angle));
+            double approach=c.vx*cos(angle)+c.vy*sin(angle)-108;
+            if(back>17 && back<74 && lateral<min(28,back*.68) &&
+                (approach>1 || back<48))closing=true;
         }
+        pursuit=closing?min(4,pursuit+1):0;
+        if(held!=0)return;
+        boolean boost=pursuit>=2 && now>=boostAfter && now-lastTurn>200;
         boolean bend=rear>0 && now-lastTurn>(rear>=2?600:950);
         if(count==0)return;
         double straight=risk(0,0,held,latency);
-        if(straight<.3 && !bend && !urgent)return;
-        double best=straight+(bend?5:0);
+        if(straight<.3 && !bend && !urgent && !boost)return;
+        double best=straight+(boost?12:bend?5:0);
         int target=0;
         for(int pass=0;pass<2;pass++){
             int side=pass==0?preferred:-preferred;
             for(int deg=10;deg<=360;deg+=10){
                 double score=risk(side,deg,held,latency);
+                if(boost && toRadians(deg)/rate>=.38)score-=8;
                 if(bend && deg<42)score+=(42-deg)*.13;
                 if(urgent && deg>=90 && deg<=120)score-=2;
                 if(side!=preferred && now-lastTurn<350)score+=1.2;
@@ -223,21 +238,22 @@ public final class Road {
         int middle=target;
         for(int deg=max(1,middle-9);deg<=min(360,middle+9);deg++){
             double score=risk(direction,deg,held,latency);
-            if(bend && deg<42)score+=(42-deg)*.13;
+            if(boost && toRadians(deg)/rate>=.38)score-=8;
+                if(bend && deg<42)score+=(42-deg)*.13;
             if(urgent && deg>=90 && deg<=120)score-=2;
             if(direction!=preferred && now-lastTurn<350)score+=1.2;
             if(score<best){target=deg;best=score;}
         }
-        duration=max(12,(int)round(1000*toRadians(target)/rate));
-        if(held==0){preferred=direction;lastTurn=now;}
+        duration=max(4,(int)round(1000*toRadians(target)/rate));
+        nitro=boost && duration>=380;
     }
     // state: 0 waiting for controls, 1 waiting for car, 2 stationary,
     // 3 live, 4 manual input. Never reuse the previous steering decision.
     public void update(int[] frame,int h,long now,int held,int age){
         state=direction=duration=count=0;
-        moving=false;
+        moving=nitro=false;
         if(h<245||h>400 || frame.length<160*h)return;
-        if(h!=height||now-observed>300){row=good=0;prior.clear();}
+        if(h!=height||now-observed>300){row=good=pursuit=0;prior.clear();}
         pixels=frame;height=h;mid=(int)round(h*.526);
         int mode=hud();
         if(mode==0){

@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.6")
+                            Text("makro-god 0.1.7")
                         }
                     }
                     if(page==2 || page==5) {
@@ -332,8 +332,8 @@ class MainActivity : ComponentActivity() {
                 }})
             if(showSettings) AlertDialog(onDismissRequest={showSettings=false},
                 title={Text(t("اتصال سرویس لازم است","Service required"))},
-                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.6 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
-                    "Enable makro-god 0.1.6 in Accessibility. It can read and control your screen."))},
+                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.7 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
+                    "Enable makro-god 0.1.7 in Accessibility. It can read and control your screen."))},
                 confirmButton={Button({showSettings=false;settings()}) {Text(t("باز کردن تنظیمات","Open settings"))}},
                 dismissButton={TextButton({showSettings=false}) { Text(t("لغو","Cancel")) }})
             if(ask) AlertDialog(onDismissRequest={ask=false},title={Text(filename)},text={
