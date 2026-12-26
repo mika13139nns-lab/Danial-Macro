@@ -9,19 +9,46 @@ import org.json.*
 import java.util.concurrent.*
 
 class Control : AccessibilityService() {
-    companion object { @Volatile var current: Control? = null }
+    companion object {
+        @Volatile var current: Control? = null
+        fun connected(ctx: android.content.Context): Boolean {
+            val service = current ?: return false
+            val manager = ctx.getSystemService(AccessibilityManager::class.java)
+            val required = AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES or
+                AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT or
+                AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT
+            return manager.isEnabled && manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+                val info = it.resolveInfo.serviceInfo
+                info.packageName == ctx.packageName && info.name == service.javaClass.name &&
+                    (it.capabilities and required) == required
+            }
+        }
+    }
+    override fun onUnbind(intent: android.content.Intent): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+    private fun disconnect() {
+        if (current === this) {
+            current = null
+            Runner.stop()
+            Runner.last = null
+        }
+        panel(false)
+    }
     override fun onServiceConnected() { current = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() = Runner.stop()
     override fun onDestroy() {
-        current = null
-        Runner.stop()
-        panel(false)
+        disconnect()
         super.onDestroy()
     }
     val wm get() = getSystemService(WindowManager::class.java)
     private var overlay: Panel? = null
+    val showing get() = overlay != null
     fun panel(show: Boolean) {
+        if (show == showing) return
         overlay?.close()
         overlay = if (show) Panel(this) else null
     }

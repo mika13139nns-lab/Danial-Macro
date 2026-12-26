@@ -23,9 +23,15 @@ import kotlinx.coroutines.*
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var homeRequest by mutableIntStateOf(0)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if(intent.action=="dev.danial.SHOW_HOME") homeRequest++
+    }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        setContent { Studio() }
+        val draft=androidx.lifecycle.ViewModelProvider(this)[Draft::class.java]
+        setContent { Studio(draft,homeRequest) }
     }
 }
 
@@ -34,7 +40,7 @@ class MainActivity : ComponentActivity() {
         horizontalArrangement=Arrangement.spacedBy(6.dp),content=content)
 }
 
-@Composable fun Studio() {
+@Composable fun Studio(draft:Draft,homeRequest:Int) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("studio",0) }
     val root = remember { File(ctx.filesDir,"studio").apply { mkdirs() } }
@@ -52,13 +58,59 @@ class MainActivity : ComponentActivity() {
     val file = remember(dir,filename,version) { child(dir,filename,"js").apply {
         if (createNewFile()) writeText("const greeting = 'makro-god';\nconsole.log(greeting);\n")
     } }
+    if(page==2) draft.bind(file)
     SideEffect { Runner.selected=dir }
     var error by remember { mutableStateOf("") }
     var ask by remember { mutableStateOf(false) }
-    var control by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(Control.connected(ctx)) }
+    var showing by remember { mutableStateOf(Control.current?.showing==true) }
     var chat by remember { mutableStateOf(false) }
     var modules by remember {mutableStateOf(false)}
     var online by remember { mutableStateOf(false) }
+    var required by remember { mutableStateOf(false) }
+    var control by remember { mutableStateOf(false) }
+    var saveDialog by remember { mutableStateOf(false) }
+    var pending by remember { mutableIntStateOf(-1) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    var permissions by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    fun refresh() {
+        connected=Control.connected(ctx)
+        showing=Control.current?.showing==true
+    }
+    fun settings() {
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .onFailure { error=it.toString() }
+    }
+    fun togglePanel() {
+        refresh()
+        if(!connected) { showSettings=true;return }
+        runCatching { checkNotNull(Control.current).panel(!showing);refresh() }
+            .onFailure { error=it.toString() }
+    }
+    fun navigate(next:Int) {
+        if(page==2 && draft.dirty) { pending=next;saveDialog=true;return }
+        if(next>=0) page=next
+        if(next == -2) {
+            refresh()
+            required=needsDevice(file.readText())
+            control=false
+            permissions=false;modules=false;online=false;chat=false
+            ask=true
+        }
+    }
+    BackHandler(enabled=page!=0) { navigate(0) }
+    LaunchedEffect(homeRequest) {
+        if(homeRequest>0) { ask=false; navigate(0) }
+    }
+    DisposableEffect(ctx) {
+        val life=(ctx as ComponentActivity).lifecycle
+        val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh()
+        }
+        life.addObserver(observer)
+        onDispose { life.removeObserver(observer) }
+    }
     var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -66,6 +118,7 @@ class MainActivity : ComponentActivity() {
         runCatching(block).onFailure { error=it.message ?: "Error" }
     }
     fun open(f:File) {
+        draft.bind(f)
         filename=f.name
         project=f.parentFile!!.name
         prefs.edit().putString("project",project).putString("file",filename).apply()
@@ -104,14 +157,14 @@ class MainActivity : ComponentActivity() {
     }
     val tabs=listOf(t("خانه","Home"),t("پروژه‌ها","Projects"),t("کدنویسی","Editor"),
         t("تصاویر","Images"),t("ضبط","Record"),t("گزارش","Activity"),t("راهنما","Guide"),t("تنظیمات","Settings"))
-    LaunchedEffect(Unit) { while(true) { Runner.tick(); kotlinx.coroutines.delay(1000L) } }
+    LaunchedEffect(Unit) { while(true) { Runner.tick(); refresh(); kotlinx.coroutines.delay(900L) } }
     CompositionLocalProvider(LocalLayoutDirection provides if(fa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         MaterialTheme(colorScheme=if(dark) darkColorScheme(background=Color(0xff0c1020),
             primary=Color(0xffabbaff),surface=Color(0xff151b32),secondaryContainer=Color(0xff323357))
             else lightColorScheme(primary=Color(0xff513ac8))) {
             Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
                 Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=14.dp)
-                    .verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    .verticalScroll(key(page) { rememberScrollState() }),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xff294ac4),
                         Color(0xff693ab8))),RoundedCornerShape(22.dp)).padding(16.dp),
@@ -122,22 +175,43 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("${Runner.status}  ${Runner.seconds}s",color=Color.White)
                     }
-                    Strip {
-                        tabs.forEachIndexed { i,label -> FilterChip(page==i,{page=i},{Text(label)}) }
+                    if(page!=0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        TextButton({navigate(0)}) {Text("⌂  "+tabs[0])}
+                        Text(tabs[page],Modifier.padding(top=10.dp),style=MaterialTheme.typography.titleMedium)
+                        if(page==2) Button({ pending=-1;saveDialog=true },enabled=draft.dirty) {
+                            Text(if(draft.dirty)t("ذخیره","Save") else t("ذخیره شد","Saved"))
+                        }
                     }
-                    Strip {
-                        Button({control=false;online=false;modules=false;chat=false;ask=true}) { Text(t("▶ اجرا","▶ Run")) }
-                        FilledTonalButton({Runner.pause()}) { Text(t("مکث / ادامه","Pause / resume")) }
-                        Button({Runner.stop()},colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(t("توقف","Stop")) }
+                    if(Runner.busy) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton({Runner.pause()},Modifier.weight(1f)) {
+                            Text(if(Runner.status=="Paused")t("ادامه","Resume") else t("مکث","Pause"))
+                        }
+                        Button({Runner.stop()},Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(t("توقف","Stop")) }
+                    } else if(page==0 || page==2 || page==5) {
+                        Button({guard { navigate(-2) }},Modifier.fillMaxWidth()) { Text(t("▶  اجرای فایل","▶  Run file")) }
                     }
                     if(error.isNotEmpty()) TextButton({error=""}) { Text(error,color=MaterialTheme.colorScheme.error) }
                     when(page) {
                         0 -> {
-                            Text(t("فضای کار","Workspace"),style=MaterialTheme.typography.headlineMedium)
-                            listOf(2,1,3,4,7).forEach { n ->
-                                Card(onClick={page=n},modifier=Modifier.fillMaxWidth()) {
-                                    Text("0$n     "+tabs[n],Modifier.padding(20.dp),style=MaterialTheme.typography.titleMedium)
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Text(if(connected)t("✓  دسترسی‌پذیری متصل است","✓ Accessibility connected")
+                                        else t("دسترسی‌پذیری قطع است","Accessibility disconnected"),
+                                        color=if(connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                    TextButton({settings()}) { Text(t("تنظیمات دسترسی‌پذیری","Accessibility settings")) }
+                                    FilledTonalButton({togglePanel()},Modifier.fillMaxWidth()) {
+                                        Text(if(showing)t("بستن منوی شناور","Hide floating menu") else t("نمایش منوی شناور","Show floating menu"))
+                                    }
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                for(n in listOf(2,1)) FilledTonalButton({navigate(n)},Modifier.weight(1f)) { Text(tabs[n]) }
+                            }
+                            OutlinedButton({more=!more},Modifier.fillMaxWidth()) {
+                                Text(if(more)t("بستن ابزارها","Hide tools") else t("ابزارها و تنظیمات","Tools and settings"))
+                            }
+                            if(more) for(n in listOf(3,4,5,6,7)) {
+                                TextButton({navigate(n)},Modifier.fillMaxWidth()) {Text(tabs[n])}
                             }
                         }
                         1 -> {
@@ -163,7 +237,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        2 -> key(file) { Editor(file,font,fa) {error=it} }
+                        2 -> key(file) { Editor(draft,font,fa) }
                         3 -> Library(dir,fa)
                         4 -> Recorder(dir,fa,::open)
                         5 -> Text(Runner.history,fontFamily=FontFamily.Monospace)
@@ -185,8 +259,8 @@ class MainActivity : ComponentActivity() {
                                 Button({dark=!dark;prefs.edit().putBoolean("dark",dark).apply()}) {Text(t("تغییر تم","Theme"))}
                             }
                             Text(t("دسترسی‌پذیری برای لمس، خواندن و عکس صفحه و پنل شناور است. فقط کد مطمئن اجرا کنید.","Accessibility enables gestures, reading, screenshots and the overlay. Run trusted code only."))
-                            Button({ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}) { Text(t("مجوز دسترسی‌پذیری","Accessibility")) }
-                            Button({guard { checkNotNull(Control.current).panel(true) }}) { Text(t("نمایش پنل شناور","Show floating panel")) }
+                            Button({settings()}) { Text(t("مجوز دسترسی‌پذیری","Accessibility")) }
+                            Button({togglePanel()}) { Text(if(showing)t("بستن پنل","Hide panel") else t("نمایش پنل","Show panel")) }
                             Text(t("اندازه قلم","Font")+"  ${font.toInt()}")
                             Slider(font,{font=it},valueRange=10f..26f,onValueChangeFinished={prefs.edit().putFloat("font",font).apply()})
                             Text(t("تأخیر","Delay")+"  ${delay.toInt()} ms")
@@ -194,7 +268,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.3")
+                            Text("makro-god 0.1.4")
                         }
                     }
                     if(page==2 || page==5) {
@@ -205,24 +279,72 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            if(saveDialog) AlertDialog(onDismissRequest={saveDialog=false},
+                title={Text(t("تغییرات ذخیره شود؟","Save changes?"))},
+                text={Text("$project / $filename")},
+                confirmButton={Button({guard {
+                    draft.save(file)
+                    saveDialog=false
+                    navigate(pending)
+                }}) {Text(t("تأیید و ذخیره","Confirm save"))}},
+                dismissButton={Row {
+                    if(pending>=0) TextButton({draft.discard();saveDialog=false;navigate(pending)}) {
+                        Text(t("ذخیره نکن","Discard"))
+                    }
+                    TextButton({saveDialog=false}) {Text(t("لغو","Cancel"))}
+                }})
+            if(showSettings) AlertDialog(onDismissRequest={showSettings=false},
+                title={Text(t("اتصال سرویس لازم است","Service required"))},
+                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.4 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
+                    "Enable makro-god 0.1.4 in Accessibility. It can read and control your screen."))},
+                confirmButton={Button({showSettings=false;settings()}) {Text(t("باز کردن تنظیمات","Open settings"))}},
+                dismissButton={TextButton({showSettings=false}) { Text(t("لغو","Cancel")) }})
             if(ask) AlertDialog(onDismissRequest={ask=false},title={Text(filename)},text={
-                Column {
-                    Text(t("اجازه برای این اجرا و تکرار از پنل. کد ناشناس می‌تواند اطلاعات شما را بخواند یا ارسال کند.","Allow this run and panel replay. Untrusted code may read or send data."))
-                    Row { Checkbox(control,{control=it});Text(t("کنترل و خواندن صفحه و تصاویر پروژه","Device, capture and project images")) }
-                    Row { Checkbox(modules,{modules=it});Text(t("خواندن فایل‌های JS همین پروژه","Read JS modules in this project")) }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(if(connected)t("✓  سرویس متصل است","✓ Service connected") else t("سرویس متصل نیست","Service disconnected"))
+                    if(!connected) TextButton({settings()}) {Text(t("رفتن به دسترسی‌پذیری","Open Accessibility settings"))}
+                    Text(t("فقط برای کد مطمئن اجازه بده. مجوزها برای این اجرا و تکرار از منوست.",
+                        "Allow trusted code only. Applies to this run and panel replay."))
+                    if(required) Text(t("این فایل از کنترل صفحه استفاده می‌کند.","This file uses screen control."),style=MaterialTheme.typography.bodySmall)
+                    if(required) {
+                        Text(t("با تأیید، این کد می‌تواند صفحه را بخواند، عکس بگیرد و لمس کند.",
+                            "Confirming allows screen reading, capture and gestures."))
+                    }
+                    TextButton({permissions=!permissions}) {Text(t("مجوزهای بیشتر","More permissions"))}
+                    if(permissions) Column {
+                    if(!required) Row { Checkbox(control,{control=it});Text(t("اجازهٔ کنترل و خواندن صفحه","Allow screen control and capture")) }
+                    Row { Checkbox(modules,{modules=it});Text(t("خواندن فایل‌های JS پروژه","Read project JS modules")) }
                     Row { Checkbox(online,{online=it});Text(t("ارسال داده به اینترنت","Send data via HTTPS")) }
-                    if(online) Row { Checkbox(chat,{chat=it});Text(t("استفاده از کلید API","Use configured chat key")) }
+                    if(online) Row { Checkbox(chat,{chat=it});Text(t("استفاده از کلید API","Use chat key")) }
+                    }
                 }
             },confirmButton={ Button({
-                val d=control
-                val n=online
-                val allowRead=modules
-                val vault=if(n && chat) Vault(ctx.applicationContext) else null
-                val source=file.readText()
-                Runner.last={ if(file.exists() && file.readText()==source) Runner.start(file,source,d,n,delay.toLong(),threshold.toDouble(),vault,allowRead) }
-                Runner.last?.invoke()
-                ask=false
-            }) {Text(t("اجرا","Run"))} })
+                refresh()
+                if((required || control) && !connected) settings() else guard {
+                    val d=required || control
+                    val n=online
+                    val allowRead=modules
+                    val vault=if(n && chat) Vault(ctx.applicationContext) else null
+                    val approved=file
+                    val source=approved.readText()
+                    val waitMs=delay.toLong()
+                    val score=threshold.toDouble()
+                    if(d) checkNotNull(Control.current).panel(true)
+                    val run: () -> Unit = {
+                        check(approved.isFile && approved.readText()==source) { "Script changed. Confirm again." }
+                        Runner.start(approved,source,d,n,waitMs,score,vault,allowRead)
+                    }
+                    run()
+                    Runner.last=run
+                    ask=false
+                    if(page==0 && !d) page=5
+                }
+            }) {Text(when {
+                (control || required) && !connected -> t("تنظیمات","Settings")
+                control || required -> t("اجازه و اجرا","Allow and run")
+                else -> t("تأیید و اجرا","Confirm run")
+            })} },
+                dismissButton={TextButton({ask=false}) {Text(t("لغو","Cancel"))}})
             if(delete) AlertDialog(onDismissRequest={delete=false},title={Text(t("حذف پروژه؟","Delete project?")+" $project")},
                 confirmButton={Button({delete=false;guard {
                     check(dir.deleteRecursively())

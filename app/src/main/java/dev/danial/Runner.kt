@@ -15,11 +15,12 @@ object Runner {
     var seconds by mutableLongStateOf(0)
     @Volatile var selected:File?=null
     var last: (() -> Unit)? = null
+    val busy get() = status == "Running" || status == "Paused"
     fun tick() {
         if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000
     }
     fun stop() { engine?.stop() }
-    fun pause() {
+    @Synchronized fun pause() {
         engine?.let {
             it.paused = !it.paused
             status = if (it.paused) "Paused" else "Running"
@@ -27,6 +28,7 @@ object Runner {
     }
     @Synchronized fun start(file: File, source:String, device: Boolean, network: Boolean, delay: Long, threshold: Double, vault: Vault?, allowRead:Boolean) {
         if (engine != null) return
+        if (device) check(Control.current?.let { Control.connected(it) } == true) { "Accessibility disconnected" }
         val js = Engine()
         engine = js
         started = SystemClock.elapsedRealtime()
