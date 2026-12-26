@@ -11,6 +11,42 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun delayedArrowKeepsTrackingWithoutAnotherGesture() {
+        for(side in intArrayOf(-1,1))for(lag in listOf(false,true)){
+            val road=Road()
+            road.committed(4150L,side,112)
+            road.committed(if(lag) 4888L else 4700L,side,112)
+            val frame=IntArray(160*348)
+            fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {
+                for(i in x until x+w)for(j in y until y+h)frame[j*160+i]=c
+            }
+            repeat(6) { i ->
+                frame.fill(0)
+                box(25,295,2,8,0xffffff)
+                box(132,295,2,8,0xffffff)
+                box(67,290,15,2,0xfad23e)
+                box(73,297,12,4,0xffffff)
+                box(76,170,9,19,0xfad23e)
+                box(76,170,9,3,0xf02013)
+                box(76,186,9,3,0xfffdff)
+                if(lag && (i in 1..2 || i>=4))box(if(side<0) 21 else 128,293,11,13,0xfad23e)
+                box(75,130+i,11,15,0x366fcf)
+                box(77,132+i,7,11,0xfefeff)
+                road.update(frame,348,5000L+i*33,0,9)
+                if(lag){
+                    assertEquals(0,road.direction)
+                    if(i in 1..2)assertEquals(2,road.state)
+                    if(i==3)assertEquals(3,road.state)
+                    if(i==5)assertEquals(4,road.state)
+                } else if(i==3){
+                    assertTrue(road.nitro)
+                    assertEquals(380,road.duration)
+                    assertEquals(-side,road.direction)
+                }
+            }
+        }
+    }
+
     @Test fun lureOnlyTrackedPairsAndYieldToAnOncomingCar() {
         for(side in intArrayOf(-1,1))for(scene in listOf("pair","blocked","upper","single")) {
             val road=Road()

@@ -10,9 +10,11 @@ public final class Road {
     private int height, mid, row, lastSignature, good, missed;
     private double cx,cy,angle,rate=4.5;
     private long observed, changed, lastTurn;
-    private int preferred=1;
+    private int preferred=1,streak;
     public int state, direction, duration, count, keyY;
     public boolean moving, nitro;
+    private int litSide, lastHeld;
+    private long releaseBy;
     private long boostAfter;
     private int pursuit;
     public boolean frontal, bait;
@@ -23,12 +25,14 @@ public final class Road {
     private final int[] commands=new int[32];
     private int cursor;
     public void committed(long now,int side,int ms){
+        streak=side==preferred && now-lastTurn<950?min(8,streak+1):1;
         lastTurn=now;preferred=side;
+        lastHeld=side;releaseBy=now+ms+135;
         lureAfter=now+ms+950;
         ends[cursor]=now+ms;
         commands[cursor]=side*ms;
         cursor=(cursor+1)%ends.length;
-        if(ms>=380)boostAfter=now+ms+2600;
+        if(ms>=380)boostAfter=now+ms+1550;
         straightUntil=now+ms+(ms>=380?400:130);
     }
     // Count actual accepted steering time, not the number of camera frames.
@@ -104,6 +108,7 @@ public final class Road {
         for(int x=67;x<94;x++)for(int y=row-4;y<=row+5;y++)
             if(white(at(x,y))||gold(at(x,y))||(boosted&&cyan(at(x,y))))digits++;
         if((marks<4&&!boosted)||marks>135||turbo>145||digits<8||digits>155)return 0;
+        litSide=a==2?-1:b==2?1:0;
         return a+b-1;
     }
     private boolean player(double dt,int held){
@@ -343,7 +348,7 @@ public final class Road {
     private void plan(long now,int held,double latency){
         double ca=cos(angle),sa=sin(angle);
         boolean closing=false,lateral=false,clear=true;
-        double closest=2,bearing=0;
+        double closest=2,bearing=0,behind=999;
         for(Car c:cars){
             double ahead=c.x*ca+c.y*sa, across=c.y*ca-c.x*sa;
             double along=speed()-c.vx*ca-c.vy*sa, drift=c.vy*ca-c.vx*sa;
@@ -358,15 +363,22 @@ public final class Road {
                 if(t<closest){closest=t;bearing=.6*off+.4*across;}
             }
             if(ahead>=-9 && c.dist<36 && abs(across)<32)lateral=true;
-            if(ahead < -19 && ahead > -64 && abs(across)<min(24,-ahead*.62) &&
-                c.seen>=2 && (along < -1 || (ahead > -46 && along < 12)))closing=true;
+            if(ahead < -10 && ahead > -64 && c.seen>=2 && abs(across)<min(24,-ahead*.62)){
+                boolean aligned=now-lastTurn<1100 && lastTurn>0 && abs(across)<10;
+                if(along< -1 || (ahead>-46 && along<12) || (aligned && along<7)){
+                    closing=true;
+                    behind=min(behind,-ahead);
+                }
+            }
         }
         pursuit=closing?min(5,pursuit+1):0;
         if(held!=0 || count==0)return;
         if(!frontal && !lateral && now<straightUntil)return;
-        boolean boost=!boosted && pursuit>=3 && clear && !frontal && !lateral && now>=boostAfter &&
-            now-lastTurn>=480;
-        boolean tail=pursuit>=2 && now-lastTurn>=650;
+        // Repeated short corrections must not indefinitely postpone a safe drift.
+        boolean urgent=closing && behind<49 && now-lastTurn<1100 && lastTurn>0 && streak>=2;
+        boolean boost=!boosted && closing && pursuit>=3 && clear && !frontal && !lateral && now>=boostAfter &&
+            now-lastTurn>=(urgent?230:480);
+        boolean tail=pursuit>=2 && now-lastTurn>=(urgent?360:650);
         boolean pair=count>=2 && !lateral && !frontal && !boosted && now>=lureAfter;
         if(!frontal && !lateral && !boost && !tail && !pair)return;
         double straight=risk(0,0,latency);
@@ -378,12 +390,14 @@ public final class Road {
             for(int side:SIDES){
                 if(remaining(now,side)<380)continue;
                 double score=risk(side,.38,latency);
-                if(score<110 && score<best+6){
-                    best=score-6;direction=side;duration=380;nitro=true;
+                if(side==preferred && streak>=2)score+=4;
+                if(score<110 && score<best+(urgent?20:6)){
+                    best=score-(urgent?20:6);direction=side;duration=380;nitro=true;
                 }
             }
             if(nitro)return;
         }
+
         if(!frontal && straight<2)return;
         int target=0;
         for(int side:SIDES){
@@ -393,6 +407,7 @@ public final class Road {
                 double score=risk(side,ms*.001,latency);
                 if(frontal && side*bearing>2)score+=min(8,abs(bearing)*.4);
                 if(side!=preferred && now-lastTurn<280)score+=.9;
+                if(!frontal && side==preferred && streak>=2 && now-lastTurn<950)score+=5;
                 if(score+.2<best){best=score;direction=side;target=ms;}
             }
         }
@@ -419,10 +434,19 @@ public final class Road {
             good=0;prior.clear();return;
         }
         missed=0;keyY=row;
-        if(mode==2 && held==0){state=4;good=pursuit=0;prior.clear();return;}
+        // A game may render the last pressed arrow for a few frames after
+        // Android reports UP. Track it visually, without sending a touch.
+        if(held!=0){
+            lastHeld=held;releaseBy=now+135;
+        }
+        boolean settling=mode==2 && held==0 && litSide==lastHeld &&
+            now<=releaseBy && good>0;
+        if(mode==2 && held==0 && !settling){
+            state=4;good=pursuit=0;prior.clear();return;
+        }
         state=1;
         double dt=(now-observed)*.001,old=angle;
-        if(!player(good>0?dt:0,held)){pursuit=good=0;prior.clear();return;}
+        if(!player(good>0?dt:0,settling?litSide:held)){pursuit=good=0;prior.clear();return;}
         if(held!=0 && dt>.02 && dt<.14){
             double measured=held*atan2(sin(angle-old),cos(angle-old))/dt;
             if(measured>3.4 && measured<6.0)rate=.93*rate+.07*measured;
@@ -432,6 +456,7 @@ public final class Road {
         if(good++==0){lastSignature=sig;observed=changed=now;return;}
         if(sig==lastSignature){if(now-changed>190){good=pursuit=0;prior.clear();}return;}
         lastSignature=sig;observed=changed=now;moving=true;state=3;
+        if(settling){state=2;return;}
         plan(now,held,min(.125,max(.02,age*.001+.025)));
     }
 }

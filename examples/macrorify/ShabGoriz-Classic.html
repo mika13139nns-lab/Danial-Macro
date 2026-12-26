@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src 'none'">
+<title>شب‌گریز | کد مخصوص Macrorify</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b141f;color:#f6fafb;font:16px/1.94 Tahoma,Arial,sans-serif}
+main{width:min(100%,600px);margin:auto;padding:28px 19px 54px}
+header{display:flex;align-items:center;justify-content:space-between;border-top:3px solid #ffc844;padding-top:10px}
+h1{font-size:27px;margin:0}small{color:#8edfc8;letter-spacing:1px;font:bold 12px monospace}
+h2{font-size:18px;margin:20px 0 4px}p,ol{margin:5px 0 10px;color:#c4d2df}ol{padding-right:22px}
+li{margin:8px 0}strong{color:#fff}section{background:#122335;padding:15px;border-radius:15px;margin-top:16px}
+button{color:#0a1a21;min-height:52px;font:700 16px Tahoma,Arial,sans-serif;border:none;border-radius:9px;display:block;width:100%;margin-bottom:10px;background:#a2e9d8;cursor:pointer}
+#live{background:#ffc844}button:focus-visible{outline:2px solid white;outline-offset:3px}
+#status{color:#b6cadd;font-size:14px;min-height:28px;display:block}
+textarea{display:block;width:100%;height:220px;border:1px solid #456076;border-radius:8px;color:#e3edf6;background:#071421;padding:10px;resize:vertical;font:13px/1.6 monospace;white-space:pre;margin-top:12px}
+summary{cursor:pointer;color:#a2e9d8}details{margin-top:12px;border-top:1px solid #31425a;padding-top:10px}code{color:#a2e9d8;font-size:14px}footer{color:#aebccd;font-size:14px;margin-top:24px;padding-top:10px;border-top:1px solid #31425a}bdi{unicode-bidi:isolate}
+</style>
+<main>
+<header><h1>شب‌گریز</h1><small dir="ltr">MACRORIFY · EMScript</small></header>
+<p>کد یک دست بازی روی اندروید. اول حالت آزمایشی را با ویدیوی بازی امتحان کن.</p>
+<section>
+<button id="test">کپی کد آزمایشی بدون لمس</button>
+<button id="live">کپی کد رانندگی خودکار</button>
+<output id="status" role="status">با انتخاب هر دکمه، کل کد همان حالت کپی می‌شود.</output>
+<details id="box"><summary>مشاهدهٔ کد و کپی دستی</summary>
+<textarea id="source" dir="ltr" spellcheck="false" readonly aria-label="متن کد">// ShabGoriz for Macrorify 1.5+ | EMScript
+// Set to true to watch a recording without sending touches.
+var testOnly = true
+var sw = Env.deviceX()
+var sh = Env.deviceY()
+var hh = Math.round(160 * sh / sw)
+var mid = Math.round(hh * 0.526)
+
+fun finishGame(message) {
+    Cache.screenOff()
+    OnScreenText.off()
+    Env.setMessageStop(message)
+    Sys.toast(message)
+    Sys.stop()
+}
+
+if (hh &lt; 244 or hh &gt; 405) {
+    finishGame("گوشی را عمودی بگیر")
+}
+
+fun pt(x, y) {
+    return Point(Math.floor((x + 0.5) * sw / 160), Math.floor((y + 0.5) * sh / hh)).noScale()
+}
+
+fun grid(x, y, cols, rows, dx, dy) {
+    var pts = []
+    for (var j = 0; j &lt; rows; j = j + 1) {
+        for (var i = 0; i &lt; cols; i = i + 1) {
+            pts.push(pt(x + dx * i, y + dy * j))
+        }
+    }
+    return pts
+}
+
+fun readPixels(pts) {
+    var data = Color.getAll(pts)
+    if (!data) {
+        finishGame("تصویر در دسترس نیست")
+    }
+    if (data.size &lt; pts.size) {
+        finishGame("تصویر ناقص است")
+    }
+    return data
+}
+
+fun bright(c) {
+    return c.red() &gt; 145 and c.green() &gt; 145 and c.blue() &gt; 152
+}
+
+fun gold(c) {
+    var r = c.red()
+    if (r &lt; 159) {
+        return false
+    }
+    var g = c.green()
+    var b = c.blue()
+    return g &gt; 104 and r - b &gt; 68 and g - b &gt; 28 and g - r &lt; 15
+}
+
+// Locate the arrow pair on the game screen. Use actual screen pixels.
+var searchY = Math.floor(hh * 0.74)
+var rowsY = Math.floor(hh * 0.94) - searchY
+var scanL = grid(21, searchY, 11, rowsY, 1, 1)
+var scanR = grid(128, searchY, 11, rowsY, 1, 1)
+
+fun locate(points, cols, startY, guess, least, most) {
+    var data = readPixels(points)
+    var bestY = 0
+    var best = 1000
+    var n = 0
+    var sy = 0
+    var lines = 0
+    var y = startY
+    for (var i = 0; i &lt;= data.size; i = i + cols) {
+        var count = 0
+        if (i &lt; data.size) {
+            for (var j = 0; j &lt; cols; j = j + 1) {
+                if (bright(data[i + j])) {
+                    count = count + 1
+                }
+            }
+        }
+        if (count &gt; 0) {
+            n = n + count
+            sy = sy + count * y
+            lines = lines + 1
+        } else {
+            if (n &gt;= least and n &lt;= most and lines &gt;= 3 and lines &lt;= 12) {
+                var cy = Math.round(sy / n)
+                var cost = Math.abs(cy - guess)
+                if (cost &lt; best) {
+                    best = cost
+                    bestY = cy
+                }
+            }
+            n = 0
+            sy = 0
+            lines = 0
+        }
+        y = y + 1
+    }
+    return bestY
+}
+
+fun arrow(data, start) {
+    var w = 0
+    var yellow = 0
+    for (var j = start; j &lt; start + 77; j = j + 1) {
+        if (bright(data[j])) {
+            w = w + 1
+        } else if (gold(data[j])) {
+            yellow = yellow + 1
+        }
+    }
+    if (yellow &gt; 48) {
+        return 2
+    }
+    if (w &gt;= 4 and w &lt;= 21) {
+        return 1
+    }
+    return 0
+}
+
+fun hud(pts) {
+    var data = readPixels(pts)
+    var a = arrow(data, 0)
+    var b = arrow(data, 77)
+    if (a == 0 or b == 0 or a + b &gt; 3) {
+        return 0
+    }
+    var marks = 0
+    var digits = 0
+    for (var j = 154; j &lt; data.size; j = j + 1) {
+        if (j &lt; 238) {
+            if (gold(data[j])) {
+                marks = marks + 1
+            }
+        } else if (bright(data[j]) or gold(data[j])) {
+            digits = digits + 1
+        }
+    }
+    if (marks &lt; 2 or marks &gt; 46 or digits &lt; 5 or digits &gt; 50) {
+        return 0
+    }
+    return a + b - 1
+}
+
+var carPts = grid(62, mid - 20, 19, 21, 2, 2)
+fun driverCar(prev, dt) {
+    var data = readPixels(carPts)
+    var xs = []
+    var ys = []
+    var rx = []
+    var ry = []
+    var j = 0
+    var sx = 0
+    var sy = 0
+    var n = 0
+    for (var y = mid - 20; y &lt;= mid + 20; y = y + 2) {
+        for (var x = 62; x &lt;= 98; x = x + 2) {
+            var c = data[j]
+            j = j + 1
+            var r = c.red()
+            if (r &gt; 124) {
+                if (gold(c)) {
+                    xs.push(x)
+                    ys.push(y)
+                    sx = sx + x
+                    sy = sy + y
+                    n = n + 1
+                } else if (r - c.green() &gt; 58 and r - c.blue() &gt; 45 and c.green() &lt; 143) {
+                    rx.push(x)
+                    ry.push(y)
+                }
+            }
+        }
+    }
+    if (n &lt; 8 or n &gt; 62) {
+        return []
+    }
+    var bx = sx / n
+    var by = sy / n
+    var xx = 0
+    var yy = 0
+    var xy = 0
+    for (var pass = 0; pass &lt; 3; pass = pass + 1) {
+        sx = 0
+        sy = 0
+        n = 0
+        xx = 0
+        xy = 0
+        yy = 0
+        for (var z = 0; z &lt; xs.size; z = z + 1) {
+            var dx = xs[z] - bx
+            var dy = ys[z] - by
+            if (dx * dx + dy * dy &lt; 121) {
+                n = n + 1
+                sx = sx + xs[z]
+                sy = sy + ys[z]
+                xx = xx + dx * dx
+                yy = yy + dy * dy
+                xy = xy + dx * dy
+            }
+        }
+        if (n &lt; 8) {
+            return []
+        }
+        bx = sx / n
+        by = sy / n
+    }
+    if ((xx + yy) / n &lt; 10) {
+        return []
+    }
+    var a = Math.atan2(2 * xy, xx - yy) / 2
+    var ux = Math.cos(a)
+    var uy = Math.sin(a)
+    var vote = 0.2 * ((79.5 - bx) * ux + (mid - by) * uy)
+    for (var m = 0; m &lt; rx.size; m = m + 1) {
+        var vx = rx[m] - bx
+        var vy = ry[m] - by
+        var along = vx * ux + vy * uy
+        if (Math.abs(along) &gt; 6 and Math.abs(along) &lt; 14 and Math.abs(vy * ux - vx * uy) &lt; 6) {
+            vote = vote + (along &lt; 0 ? 1 : -1)
+        }
+    }
+    if (prev.size &gt; 0 and dt &lt; 0.19) {
+        vote = vote + 2.5 * Math.cos(a - prev[2])
+    }
+    if (vote &lt; 0) {
+        a = a + 3.14159265
+    }
+    return [bx - Math.cos(a), by - Math.sin(a), a]
+}
+
+// Group bright, cool roof pixels near blue police lights.
+var fieldPts = grid(4, mid - 72, 39, 37, 4, 4)
+fun police(car) {
+    var data = readPixels(fieldPts)
+    var groups = []
+    var lights = []
+    var index = 0
+    var sig = 0
+    for (var y = mid - 72; y &lt;= mid + 72; y = y + 4) {
+        for (var x = 4; x &lt;= 156; x = x + 4) {
+            var c = data[index]
+            index = index + 1
+            var b = c.blue()
+            sig = sig + b
+            if (b &gt; 132) {
+                var r = c.red()
+                var g = c.green()
+                if (b - r &gt; 43 and b - g &gt; 15) {
+                    lights.push([x,y])
+                }
+                if (b &gt; 168 and r &gt; 119 and g &gt; 119 and b &gt; r - 40) {
+                    var found = false
+                    for (var j = 0; j &lt; groups.size; j = j + 1) {
+                        var v = groups[j]
+                        var dx = x - v[0]
+                        var dy = y - v[1]
+                        if (dx * dx + dy * dy &lt; 77) {
+                            v[2] = v[2] + 1
+                            v[0] = v[0] + dx / v[2]
+                            v[1] = v[1] + dy / v[2]
+                            found = true
+                            break
+                        }
+                    }
+                    if (!found and groups.size &lt; 36) {
+                        groups.push([x,y,1])
+                    }
+                }
+            }
+        }
+    }
+    var cars = []
+    for (var k = 0; k &lt; groups.size; k = k + 1) {
+        var group = groups[k]
+        var px = group[0] - car[0]
+        var py = group[1] - car[1]
+        var dist = Math.sqrt(px * px + py * py)
+        if (dist &gt; 10 and group[2] &gt;= 2 and group[2] &lt; 14) {
+            var near = 0
+            for (var u = 0; u &lt; lights.size; u = u + 1) {
+                if (Math.abs(lights[u][0] - group[0]) &lt; 10 and Math.abs(lights[u][1] - group[1]) &lt; 10) {
+                    near = near + 1
+                }
+            }
+            if (near &gt; 0 or group[2] &gt;= 3) {
+                cars.push([px,py,dist,-110 * px / dist,-110 * py / dist])
+            }
+        }
+    }
+    return [cars,sig]
+}
+
+fun predict(cars, old, a, prev, dt) {
+    if (prev.size == 0 or dt &lt; 0.02 or dt &gt; 0.28) {
+        return false
+    }
+    var mx = 54 * dt * (Math.cos(a) + Math.cos(prev[2]))
+    var my = 54 * dt * (Math.sin(a) + Math.sin(prev[2]))
+    for (var i = 0; i &lt; cars.size; i = i + 1) {
+        var car = cars[i]
+        var pick = -1
+        var best = (8 + 85 * dt) * (8 + 85 * dt)
+        for (var j = 0; j &lt; old.size; j = j + 1) {
+            var prevCar = old[j]
+            var dx = car[0] + mx - prevCar[0] - dt * prevCar[3]
+            var dy = car[1] + my - prevCar[1] - dt * prevCar[4]
+            var cost = dx * dx + dy * dy
+            if (cost &lt; best) {
+                pick = j
+                best = cost
+            }
+        }
+        if (pick &gt;= 0) {
+            var item = old[pick]
+            var vx = 0.5 * (car[0] - item[0] + mx) / dt + 0.3 * item[3] + 0.2 * car[3]
+            var vy = 0.5 * (car[1] - item[1] + my) / dt + 0.3 * item[4] + 0.2 * car[4]
+            var factor = Math.max(1, Math.sqrt(vx * vx + vy * vy) / 145)
+            car[3] = vx / factor
+            car[4] = vy / factor
+            old.removeAt(pick)
+        }
+    }
+}
+
+// Compare steering arcs and give imminent collisions the greatest weight.
+fun steer(a, cars, side, since) {
+    var rear = 0
+    var close = false
+    for (var i = 0; i &lt; cars.size; i = i + 1) {
+        var q = cars[i]
+        if (q[2] &lt; 83 and q[0] * Math.cos(a) + q[1] * Math.sin(a) &lt; -10) {
+            rear = rear + 1
+        }
+        if (q[2] &lt; 51) {
+            close = true
+        }
+    }
+    var bend = (rear &gt;= 2 and since &gt; 640) or (rear &gt; 0 and since &gt; 985) or since &gt; 1500
+    var choices = [0,side * 4,-side * 4,side * 2,-side * 2]
+    var lowest = 1000000
+    var best = 0
+    var hold = 0
+    for (var k = 0; k &lt; choices.size; k = k + 1) {
+        var opt = choices[k]
+        var dir = opt == 0 ? 0 : (opt &gt; 0 ? 1 : -1)
+        var x = 0
+        var y = 0
+        var angle = a
+        var steps = Math.abs(opt)
+        var risk = bend ? 0.44 * Math.abs(4 - steps) : 0.23 * steps
+        if (dir * side &lt; 0) {
+            risk = risk + (since &lt; 360 ? 1.4 : 0.16)
+        }
+        for (var j = 1; j &lt;= 10; j = j + 1) {
+            var moving = j &gt; 1 and j &lt;= steps + 1
+            if (moving) {
+                angle = angle + dir * 0.30
+            }
+            var advance = moving ? 5.5 : 6.6
+            x = x + Math.cos(angle) * advance
+            y = y + Math.sin(angle) * advance
+            var t = j * 0.06
+            for (var p = 0; p &lt; cars.size; p = p + 1) {
+                var c = cars[p]
+                var dx = c[0] + c[3] * t - x
+                var dy = c[1] + c[4] * t - y
+                var d = Math.sqrt(dx * dx + dy * dy)
+                if (d &lt; 36) {
+                    var danger = 0.018 * (36 - d) * (36 - d)
+                    if (d &lt; 19) {
+                        danger = danger + 1.5 * (19 - d) * (19 - d)
+                    }
+                    risk = risk + danger * (1 - 0.061 * j)
+                }
+            }
+            if (risk &gt;= lowest) {
+                break
+            }
+        }
+        if (risk &lt; lowest) {
+            lowest = risk
+            best = dir
+            hold = Math.min(close ? 142 : 188, 60 * steps)
+        }
+    }
+    return [best,hold]
+}
+
+var panelW = Math.round(sw * 0.195)
+var panelH = Math.round(sw * 0.102)
+var panelY = Math.round(sh * 0.231)
+var leftKey = OnScreenText(Math.round(sw * 0.014), panelY, panelW, panelH, true).noScale()
+var rightKey = OnScreenText(Math.round(sw * 0.791), panelY, panelW, panelH, true).noScale()
+leftKey.setText("− دستی").setTextSize(13).setTextColor("#FFFFFF").clickable(true).moveable(false)
+rightKey.setText("+ خودکار").setTextSize(13).setTextColor("#FFFFFF").clickable(true).moveable(false)
+
+var manual = false
+var previous = []
+var prior = []
+var lastAt = 0
+var lastTurn = 0
+var lastSig = -1
+var lastMotion = 0
+var side = 1
+var ready = 0
+var active = false
+var rowY = 0
+var keys = []
+var late = 0
+var begin = Sys.elapsedTime()
+var lastGame = begin
+
+fun paintMode() {
+    leftKey.setBackgroundColor(manual ? "#D080380B" : "#D01B3047")
+    rightKey.setBackgroundColor(manual ? "#D01B3047" : "#E0076956")
+    leftKey.show()
+    rightKey.show()
+}
+
+fun pollMode() {
+    var want = manual
+    if (rightKey.getClickState() == 1) {
+        want = false
+    }
+    if (leftKey.getClickState() == 1) {
+        want = true
+    }
+    if (want == manual) {
+        return false
+    }
+    manual = want
+    previous = []
+    prior = []
+    lastAt = 0
+    lastSig = -1
+    lastMotion = Sys.elapsedTime()
+    lastTurn = lastMotion
+    ready = 0
+    late = 0
+    paintMode()
+    return true
+}
+
+fun calibrate() {
+    var ly = locate(scanL, 11, searchY, hh * 0.858, 8, 34)
+    var ry = locate(scanR, 11, searchY, hh * 0.858, 8, 34)
+    if (ly == 0 or ry == 0 or Math.abs(ly - ry) &gt; 3) {
+        return false
+    }
+    rowY = Math.round((ly + ry) / 2)
+    keys = grid(21, rowY - 6, 11, 7, 1, 2).concat(grid(128, rowY - 6, 11, 7, 1, 2))
+    keys = keys.concat(grid(65, rowY - 11, 12, 7, 2, 1))
+    keys = keys.concat(grid(69, rowY - 4, 12, 9, 2, 1))
+    return true
+}
+
+fun stepGame() {
+    var now = Sys.elapsedTime()
+    if (Env.deviceX() != sw or Env.deviceY() != sh) {
+        finishGame("اندازه یا جهت صفحه تغییر کرد")
+    }
+    if (!active and now - begin &gt; 90000) {
+        finishGame("صفحه بازی پیدا نشد")
+    }
+    if (active and now - lastGame &gt; 1700) {
+        finishGame("پایان دست یا خروج از بازی")
+    }
+    if (active) {
+        pollMode()
+    }
+    Cache.screenRefresh()
+    if (rowY == 0) {
+        if (!calibrate()) {
+            return 95
+        }
+    }
+    var state = hud(keys)
+    if (state == 0) {
+        if (!active) {
+            rowY = 0
+            ready = 0
+        }
+        return 80
+    }
+    var dt = (now - lastAt) / 1000
+    var car = driverCar(previous, dt)
+    if (car.size == 0) {
+        ready = 0
+        if (!active) {
+            rowY = 0
+        }
+        return 65
+    }
+    lastGame = now
+    if (!active) {
+        active = true
+        lastMotion = now
+        lastTurn = now
+        paintMode()
+    }
+    if (manual or state == 2) {
+        ready = 0
+        lastMotion = now
+        return manual ? 70 : 35
+    }
+    var seen = police(car)
+    if (seen[1] == lastSig) {
+        if (now - lastMotion &gt; 1100) {
+            finishGame("تصویر بازی ثابت ماند")
+        }
+        return 30
+    }
+    lastSig = seen[1]
+    lastMotion = now
+    var cars = seen[0]
+    predict(cars, prior, car[2], previous, dt)
+    prior = cars
+    previous = car
+    lastAt = now
+    ready = ready + 1
+    if (ready &lt; 2) {
+        return 18
+    }
+    var chosen = steer(car[2], cars, side, now - lastTurn)
+    if (chosen[0] == 0 or now - lastTurn &lt; 212) {
+        return 18
+    }
+    Cache.screenOff()
+    if (pollMode() or manual) {
+        return 50
+    }
+    var duration = Sys.elapsedTime() - now
+    if (duration &gt; 260) {
+        late = late + 1
+        if (late &gt;= 4) {
+            finishGame("پردازش تصویر برای فرمان به موقع کند است")
+        }
+        return 20
+    }
+    late = 0
+    side = chosen[0]
+    lastTurn = now
+    if (testOnly) {
+        rightKey.setText(side &lt; 0 ? "TEST &lt;" : "TEST &gt;")
+        rightKey.show()
+        return chosen[1] + 35
+    }
+    var target = pt(side &lt; 0 ? 26 : 133, rowY)
+    click(target, CParam(1, chosen[1], 0, 30, 0))
+    return 12
+}
+
+Sys.toast(testOnly ? "آزمایش بدون لمس" : "تعقیب را خودت شروع کن")
+while (true) {
+    var delayMs = stepGame()
+    Cache.screenOff()
+    wait(delayMs)
+}
+</textarea></details>
+<noscript>برای فعال کردن رانندگی خودکار، مقدار testOnly را از true به false تغییر بده.</noscript>
+</section>
+<h2>راه‌اندازی در Macrorify</h2>
+<ol>
+<li>گوشی را عمودی بگیر. یک ماکروی خالی بساز و بخش ویرایش آن را باز کن.</li>
+<li>گزینهٔ افزودن کد <bdi>EMScript</bdi> را پیدا کن. همهٔ کد کپی‌شده را در یک بخش کد قرار بده و ذخیره کن. تکرار ماکرو را روی یک بار بگذار.</li>
+<li>در حالت آزمایشی، ویدیو را عمودی و تمام‌صفحه پخش کن، نوار پخش را ببند و ماکرو را اجرا کن. اگر اندروید پرسید، برای دیدن صفحهٔ بازی ضبط کل صفحه را انتخاب کن. به‌محض تشخیص بازی دو دکمه ظاهر می‌شوند. هنگام پیچیدن، جهت روی دکمهٔ سمت راست با <bdi>TEST</bdi> نمایش داده می‌شود. هیچ لمس خودکاری ارسال نمی‌شود.</li>
+<li>برای بازی، ماکروی آزمایشی را متوقف کن، کد رانندگی خودکار را کپی و <strong>جایگزین تمام کد قبلی</strong> کن. در صفحهٔ شب‌گریز ماکرو را اجرا کن و خودت ظرف ۹۰ ثانیه «شروع تعقیب» را بزن. اگر وسط دست هستی، فلش‌ها را رها کن تا تشخیص انجام شود.</li>
+</ol>
+<h2>کنترل در طول دست</h2>
+<p>با <strong>− دستی</strong> خودت رانندگی کن. با <strong>+ خودکار</strong> کنترل را پس بده. این دو دکمه روی صفحه‌اند. برای خروج کامل از توقف Macrorify استفاده کن.</p>
+<p>این نسخه با فرمان‌های کوتاه اولیه بازی می‌کند و محدودیت امتیاز ندارد. برای نیترو فرمان طولانی نمی‌دهد. با پایان دست یا ثابت ماندن تصویر متوقف می‌شود. پیش از اجرا، رانندگی خودکار برنامه‌های دیگر را خاموش کن.</p>
+<footer>این صفحه آفلاین است و فقط کد را کپی می‌کند. کد با فریم‌های ویدیو و ورودی‌های شبیه‌سازی‌شده بررسی شده و روی گوشی واقعی آزمایش نشده است.</footer>
+</main>
+<script>
+const src=document.getElementById('source'),statusLine=document.getElementById('status'),box=document.getElementById('box');
+const testSource=src.value;
+async function copyCode(test){
+ const name=test?'آزمایشی بدون لمس':'رانندگی خودکار';
+ const txt=test?testSource:testSource.replace('var testOnly = true','var testOnly = false');
+ src.value=txt;
+ let copied=false;
+ try{await navigator.clipboard.writeText(txt); copied=true}catch(e){}
+ if(!copied){
+   box.open=true;
+   src.focus();src.select();src.setSelectionRange(0,txt.length);
+   try{copied=document.execCommand('copy')}catch(e){}
+ }
+ if(copied){box.open=false;statusLine.textContent='کد '+name+' کپی شد. در بخش کد Macrorify بچسبان.';}
+ else{statusLine.textContent='کد '+name+' پایین صفحه انتخاب شد. «کپی» را بزن.';}
+}
+document.getElementById('test').onclick=()=>copyCode(true);
+document.getElementById('live').onclick=()=>copyCode(false);
+</script>
+</html>
