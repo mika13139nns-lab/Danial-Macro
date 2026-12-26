@@ -11,6 +11,43 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun blueSpeedBarKeepsSteeringThroughNitroAndNextRound() {
+        val frame=IntArray(160*348)
+        val road=Road()
+        fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {
+            for(i in x until x+w)for(j in y until y+h)frame[j*160+i]=c
+        }
+        for(round in 0..1) {
+            val start=5000L+round*4000
+            road.committed(start-380,1,380)
+            repeat(4) { i ->
+                frame.fill(0)
+                box(25,295,2,8,0xffffff)
+                box(132,295,2,8,0xffffff)
+                box(67,290,24,2,0x24dafa)
+                box(73,297,12,4,0x6acfff)
+                box(76,170,8,18,0xfad23e)
+                box(76,170,8,2,0xf02013)
+                box(76,186,8,2,0xfffdff)
+                box(65,250-i*7,11,15,0x366fcf)
+                box(67,252-i*7,7,11,0xfefeff)
+                road.update(frame,348,start+i*33,0,9)
+                if(i>0) {
+                    assertTrue(road.inNitro())
+                    assertEquals(3,road.state)
+                    assertTrue(road.frontal)
+                    assertEquals(-1,road.direction)
+                    assertTrue(road.duration in 40..158)
+                    assertFalse(road.nitro)
+                }
+            }
+            frame.fill(0)
+            road.update(frame,348,start+170,0,9)
+            assertEquals(0,road.state)
+            assertEquals(0,road.direction)
+        }
+    }
+
     @Test fun approachingPursuersCanTriggerDrift() {
         val frame=IntArray(160*348)
         fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {

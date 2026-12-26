@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
                         FilledTonalButton({Runner.pause()},Modifier.weight(1f)) {
                             Text(if(Runner.status=="Paused")t("ادامه","Resume") else t("مکث","Pause"))
                         }
-                        Button({Runner.stop()},Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(t("توقف","Stop")) }
+                        Button({Runner.stop()},Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffb32c53))) { Text(if(Live.current!=null)t("قطع اشتراک","End sharing") else t("توقف","Stop")) }
                     } else if(page==0 || page==2 || page==5) {
                         Button({guard { navigate(-2) }},Modifier.fillMaxWidth()) { Text(t("آماده‌سازی / اجرا","Prepare / run")) }
                     }
@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                             Text(t("شباهت","Similarity")+"  ${(threshold*100).toInt()}%")
                             Slider(threshold,{threshold=it},valueRange=.5f..1f,onValueChangeFinished={prefs.edit().putFloat("score",threshold).apply()})
                             ApiSettings(fa)
-                            Text("makro-god 0.1.9")
+                            Text("makro-god 0.1.10")
                         }
                     }
                     if(page==2 || page==5) {
@@ -332,8 +332,8 @@ class MainActivity : ComponentActivity() {
                 }})
             if(showSettings) AlertDialog(onDismissRequest={showSettings=false},
                 title={Text(t("اتصال سرویس لازم است","Service required"))},
-                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.9 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
-                    "Enable makro-god 0.1.9 in Accessibility. It can read and control your screen."))},
+                text={Text(t("در دسترسی‌پذیری، سرویس makro-god 0.1.10 را فعال کنید. این سرویس می‌تواند صفحه را بخواند و لمس کند.",
+                    "Enable makro-god 0.1.10 in Accessibility. It can read and control your screen."))},
                 confirmButton={Button({showSettings=false;settings()}) {Text(t("باز کردن تنظیمات","Open settings"))}},
                 dismissButton={TextButton({showSettings=false}) { Text(t("لغو","Cancel")) }})
             if(ask) AlertDialog(onDismissRequest={ask=false},title={Text(filename)},text={
@@ -342,8 +342,8 @@ class MainActivity : ComponentActivity() {
                     if(!connected) TextButton({settings()}) {Text(t("رفتن به دسترسی‌پذیری","Open Accessibility settings"))}
                     Text(t("فقط برای کد مطمئن اجازه بده. مجوزها برای این اجرا و تکرار از منوست.",
                         "Allow trusted code only. Applies to this run and panel replay."))
-                    if(liveRequested) Text(t("اندروید برای اشتراک کل صفحه اجازه می‌گیرد. نمونهٔ رانندگی تصویر را روی گوشی تحلیل می‌کند. با توقف، اشتراک پایان می‌یابد.",
-                        "Share the entire screen via Android. The driving sample analyzes it locally. Stop ends sharing."))
+                    if(liveRequested) Text(t("اندروید برای اشتراک کل صفحه اجازه می‌گیرد. نمونهٔ رانندگی تصویر را روی گوشی تحلیل می‌کند. «پایان دست» پردازش را مکث می‌کند و اشتراک فعال می‌ماند. برای اتمام، «قطع اشتراک» را بزنید.",
+                        "Share the entire screen via Android. The driving sample analyzes it locally. End round pauses analysis but keeps sharing active. End sharing closes the session."))
                     if(required) Text(t("اجرا فقط با «شروع اسکریپت» در منوی شناور آغاز می‌شود.","Run only starts from Start script in the floating menu."),style=MaterialTheme.typography.bodySmall)
                     if(required) {
                         Text(t("با تأیید، این کد می‌تواند صفحه را بخواند، عکس بگیرد و لمس کند.",

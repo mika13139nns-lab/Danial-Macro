@@ -102,6 +102,11 @@ class Panel(private val service: Control) {
     }
     private val handle=button("☰") { expand(!expanded) }
     private val play=button(t("▶  شروع اسکریپت","▶  Start script")) {
+        if(Live.current!=null && Runner.busy){
+            Runner.setPaused(Runner.status!="Paused")
+            expand(false)
+            return@button
+        }
         val replay=Runner.last
         if(replay==null) {
             Toast.makeText(service,t("اول اجرا را در برنامه تأیید کنید","Approve a run in the app first"),Toast.LENGTH_LONG).show()
@@ -112,7 +117,7 @@ class Panel(private val service: Control) {
             Runner.startPrepared()
         }
     }
-    private val pauseKey=button("") { Runner.pause() }
+    private val pauseKey=button("") { Runner.pause();expand(false) }
     private val stopKey=button(t("■  توقف","■  Stop")) { Runner.stop(); expand(false) }
     private val update = object: Runnable {
         override fun run() {
@@ -122,7 +127,14 @@ class Panel(private val service: Control) {
             handle.textSize=if(active && Live.current!=null)11f else 14f
             handle.text=when {paused -> "☰ Ⅱ"; active -> Live.current?.hint ?: "☰ ●"; Runner.last!=null -> "☰ ▶"; else -> "☰"}
             handle.setBackgroundColor(when {paused -> 0xff955605; active -> 0xff05745f; Runner.last!=null -> 0xff1458ae; else -> 0xff4841aa}.toInt())
-            play.isEnabled=!active
+            val live=Live.current!=null
+            play.text=when {
+                active && live && paused -> t("▶  شروع دست بعدی","▶  Next round")
+                active && live -> t("Ⅱ  پایان دست","Ⅱ  End round")
+                else -> t("▶  شروع اسکریپت","▶  Start script")
+            }
+            stopKey.text=if(live)t("■  قطع اشتراک","■  End sharing") else t("■  توقف","■  Stop")
+            play.isEnabled=!active || live
             pauseKey.isEnabled=active
             stopKey.isEnabled=active || Live.current!=null
             pauseKey.text=if(paused)t("▶  ادامه","▶  Resume") else t("Ⅱ  مکث","Ⅱ  Pause")

@@ -49,10 +49,11 @@ class Live : Service() {
     private var detectorGeneration=-1
     private var lastTimestamp=0L
     private var alertUntil=0L
+    private var lastPlay=0L
     private val newest=AtomicReference<Decision?>()
     @Volatile private var delivered: Decision?=null
     private data class Decision(val id:Long,val at:Long,val gen:Int,val mode:Int,
-        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean,val front:Boolean)
+        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean,val front:Boolean,val fast:Boolean)
     private val callback=object:MediaProjection.Callback(){
         override fun onStop(){ finishSession() }
     }
@@ -158,7 +159,7 @@ class Live : Service() {
         val pulse=Control.current?.pulse ?: return
         synchronized(road){ road.update(buf,h,captured,pulse.held,(time()-captured).toInt()) }
         if(!running || gen!=generation || suspended)return
-        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro,road.frontal)
+        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro,road.frontal,road.inNitro())
         newest.set(item)
         if(item.mode==0 || item.mode==1 || item.mode==4)pulse.release()
     }
@@ -169,13 +170,14 @@ class Live : Service() {
             if(f!=null && f.gen==generation && time()-f.at<=100){
                 val age=time()-f.at
                 delivered=f
+                if(f.mode==3)lastPlay=time()
                 if(f.front && f.mode==3)alertUntil=time()+350
                 hint=when(f.mode){
-                    0->"فلش؟"
+                    0->if(lastPlay>0 && time()-lastPlay>800)"انتظار" else "فلش؟"
                     1->"ماشین؟"
                     2->"ثابت"
                     4->"دستی"
-                    else->if(time()<alertUntil)"جلو" else "${age}ms"
+                    else->if(time()<alertUntil)"جلو" else if(f.fast)"نیترو" else "${age}ms"
                 }
                 return JSONArray().put(f.id).put(f.mode).put(f.side).put(f.duration).put(f.cars).put(age).put(f.front).put(f.nitro)
             }
@@ -203,10 +205,15 @@ class Live : Service() {
         val detector=road
         val started=time()
         if(f.nitro)hint="شتاب"
-        val ok=c.pulse.request(f.side,x,y,f.duration,f.at) {
+        val ok=try { c.pulse.request(f.side,x,y,f.duration,f.at) {
             val latest=newest.get()
             valid(f) && (latest==null || (latest.mode==3 && latest.side==f.side &&
                 (!f.nitro || latest.nitro)))
+        } } catch(_:java.util.concurrent.TimeoutException) {
+            // No acknowledgement from Android. Wait for explicit resume, never retry blind.
+            Runner.setPaused(true)
+            Runner.output+="\nلمس تأیید نشد. در بازی «ادامه» را بزنید."
+            return false
         }
         if(ok)synchronized(detector){ detector.committed(started,f.side,f.duration) }
         return ok

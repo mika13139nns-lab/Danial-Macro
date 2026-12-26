@@ -16,6 +16,7 @@ public final class Road {
     private long boostAfter;
     private int pursuit;
     public boolean frontal;
+    public boolean inNitro(){return boosted;}
     private long straightUntil;
     private final long[] ends=new long[32];
     private final int[] commands=new int[32];
@@ -76,7 +77,14 @@ public final class Road {
         }
         return z>84?2:(w>=6&&w<=43?1:0);
     }
+    private double weakTime;
+    private boolean boosted;
+    private double speed(){return boosted?155:108;}
+    private static boolean cyan(int c){
+        return b(c)>=155 && g(c)>=132 && b(c)-r(c)>38 && g(c)-r(c)>18;
+    }
     private int hud(){
+        boosted=false;
         if(row==0){
             int a=locate(21),b=locate(128);
             if(a==0 && b==0)return 0;
@@ -85,12 +93,15 @@ public final class Road {
         }
         int a=arrow(21),b=arrow(128);
         if(a==0||b==0||a+b>3)return 0;
-        int marks=0,digits=0;
+        int marks=0,digits=0,turbo=0;
         for(int x=65;x<92;x++)for(int y=row-12;y<=row-5;y++)
             if(gold(at(x,y))) marks++;
+            else if(cyan(at(x,y))) turbo++;
+        // Nitro changes both the speed bar and the numbers to cyan.
+        boosted=turbo>=9 && turbo>marks*2;
         for(int x=67;x<94;x++)for(int y=row-4;y<=row+5;y++)
-            if(white(at(x,y))||gold(at(x,y)))digits++;
-        if(marks<4||marks>135||digits<8||digits>146)return 0;
+            if(white(at(x,y))||gold(at(x,y))||(boosted&&cyan(at(x,y))))digits++;
+        if((marks<4&&!boosted)||marks>135||turbo>145||digits<8||digits>155)return 0;
         return a+b-1;
     }
     private boolean player(double dt,int held){
@@ -107,7 +118,17 @@ public final class Road {
             x0=(double)sx/n;y0=(double)sy/n;
             xx/=n;yy/=n;xy/=n;
         }
-        if(xx+yy<10 || hypot(xx-yy,2*xy)<3 || hypot(x0-79.5,y0-mid)>13)return false;
+        if(xx+yy<10 || hypot(x0-79.5,y0-mid)>13)return false;
+        // Glare can erase the long axis. With a visible gold body, bridge
+        // at most 100 ms using the previous heading and the actual button.
+        if(hypot(xx-yy,2*xy)<3){
+            if(dt<=0 || dt>=.1 || weakTime+dt>.105)return false;
+            weakTime+=dt;
+            angle+=held*rate*dt;
+            cx=x0-cos(angle);cy=y0-sin(angle);
+            return true;
+        }
+        weakTime=0;
         double a=atan2(2*xy,xx-yy)/2,ux=cos(a),uy=sin(a);
         double vote=1.5*((79.5-x0)*ux+(mid-y0)*uy);
         for(int y=mid-20;y<=mid+20;y++)for(int x=60;x<=99;x++){
@@ -186,7 +207,7 @@ public final class Road {
         cars.sort((u,v)->Double.compare(u.rank,v.rank));
         while(cars.size()>8)cars.remove(cars.size()-1);
         if(dt>.012 && dt<.23){
-            double mx=54*dt*(ca+cos(oldAngle)),my=54*dt*(sa+sin(oldAngle));
+            double mx=speed()*.5*dt*(ca+cos(oldAngle)),my=speed()*.5*dt*(sa+sin(oldAngle));
             for(Car p:cars){
                 Car match=null;double best=7+dt*80;
                 for(Car q:prior){
@@ -217,14 +238,14 @@ public final class Road {
             double t=k*dt;
             double turn=min(dt,max(0,seconds-(t-dt)));
             double da=turn*dir*rate;
-            double v=seconds>=.38?132:110;
-            x+=92*turn*cos(a+da*.5)+(dt-turn)*v*cos(a+da);
-            y+=92*turn*sin(a+da*.5)+(dt-turn)*v*sin(a+da);
+            double v=boosted||seconds>=.38?155:110;
+            x+=(boosted?129:92)*turn*cos(a+da*.5)+(dt-turn)*v*cos(a+da);
+            y+=(boosted?129:92)*turn*sin(a+da*.5)+(dt-turn)*v*sin(a+da);
             a+=da;
             double weight=1/(1+3*t);
             for(Car p:cars){
-                double dx=p.x+(t+delay)*p.vx-delay*108*cos(angle)-x;
-                double dy=p.y+(t+delay)*p.vy-delay*108*sin(angle)-y;
+                double dx=p.x+(t+delay)*p.vx-delay*speed()*cos(angle)-x;
+                double dy=p.y+(t+delay)*p.vy-delay*speed()*sin(angle)-y;
                 double d2=dx*dx+dy*dy;
                 if(d2>=42*42)continue;
                 double d=sqrt(d2);
@@ -241,7 +262,7 @@ public final class Road {
         double closest=2,bearing=0;
         for(Car c:cars){
             double ahead=c.x*ca+c.y*sa, across=c.y*ca-c.x*sa;
-            double along=108-c.vx*ca-c.vy*sa, drift=c.vy*ca-c.vx*sa;
+            double along=speed()-c.vx*ca-c.vy*sa, drift=c.vy*ca-c.vx*sa;
             double t=ahead/max(35,along);
             double off=across+drift*max(0,min(.48,t));
             if(ahead>0 && (abs(across)<62 || c.dist<82))clear=false;
@@ -258,8 +279,8 @@ public final class Road {
         }
         pursuit=closing?min(5,pursuit+1):0;
         if(held!=0 || count==0)return;
-        if(!frontal && now<straightUntil)return;
-        boolean boost=pursuit>=3 && clear && !frontal && !lateral && now>=boostAfter &&
+        if(!frontal && !(boosted && lateral) && now<straightUntil)return;
+        boolean boost=!boosted && pursuit>=3 && clear && !frontal && !lateral && now>=boostAfter &&
             now-lastTurn>=480;
         boolean tail=pursuit>=2 && now-lastTurn>=650;
         if(!frontal && !lateral && !boost && !tail)return;
@@ -279,7 +300,9 @@ public final class Road {
         if(!frontal && straight<2)return;
         int target=0;
         for(int side:SIDES){
-            for(int ms=40;ms<=600;ms+=20){
+            int limit=boosted?remaining(now,side):600;
+            if(limit<40)continue;
+            for(int ms=40;ms<=min(600,limit);ms+=20){
                 double score=risk(side,ms*.001,latency);
                 if(frontal && side*bearing>2)score+=min(8,abs(bearing)*.4);
                 if(side!=preferred && now-lastTurn<280)score+=.9;

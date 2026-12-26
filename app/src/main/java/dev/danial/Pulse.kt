@@ -21,8 +21,8 @@ class Pulse(private val control: Control) {
         } finally {
             val now=Live.time()
             previous=side
-            restUntil=now+if(span>=380)120L else 35L
-            sameAfter=now+if(span>=380)240L else 45L
+            restUntil=now+if(span>=380)12L else 35L
+            sameAfter=now+if(span>=380)22L else 45L
             held=0
         }
     }

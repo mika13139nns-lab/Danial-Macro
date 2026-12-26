@@ -1,4 +1,4 @@
-// makro-god 0.1.9 — Live driving. Start from the floating panel in game.
+// makro-god 0.1.10 — Live driving. Start from the floating panel in game.
 (function () {
     var dryRun = false;
     var labels = ["منتظر فلش‌ها", "ماشین پیدا نشد", "ثابت", "در حرکت", "فرمان دستی"];
@@ -10,7 +10,7 @@
             continue;
         }
         if (f.length < 8) {
-            log("این پروژه به نسخهٔ ۰٫۱٫۹ نیاز دارد");
+            log("این پروژه به نسخهٔ ۰٫۱٫۱۰ نیاز دارد");
             break;
         }
         var front = f[6], boost = f[7];

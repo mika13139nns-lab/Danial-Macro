@@ -39,7 +39,10 @@ class Control : AccessibilityService() {
     }
     override fun onServiceConnected() { current = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() = Runner.stop()
+    override fun onInterrupt() {
+        // Interrupt requests silence feedback. Actual unbind still tears down capture.
+        if(Live.current!=null) Runner.setPaused(true) else Runner.stop()
+    }
     override fun onDestroy() {
         disconnect()
         super.onDestroy()

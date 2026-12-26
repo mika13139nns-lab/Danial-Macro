@@ -33,10 +33,13 @@ object Runner {
         if (engine != null) seconds = (SystemClock.elapsedRealtime()-started)/1000
     }
     fun stop() { engine?.stop();Live.end() }
-    @Synchronized fun pause() {
+    @Synchronized fun pause() = setPaused(status!="Paused")
+    @Synchronized fun setPaused(value:Boolean) {
         engine?.let {
-            it.paused = !it.paused
-            Live.current?.pause(it.paused)
+            if(it.paused==value)return
+            if(value)it.paused=true
+            Live.current?.pause(value)
+            if(!value)it.paused=false
             status = if (it.paused) "Paused" else "Running"
         }
     }
