@@ -243,9 +243,9 @@ public final class Road {
         for(int deg=max(1,middle-9);deg<=min(360,middle+9);deg++){
             double score=risk(direction,deg,held,latency);
             if(boost && toRadians(deg)/rate>=.38)score-=8;
-                if(bend && deg<42)score+=(42-deg)*.13;
+            if(bend && deg<42)score+=(42-deg)*.13;
             if(urgent && deg>=90 && deg<=120)score-=2;
-                if(deg==180)score-=.45;
+            if(deg==180)score-=.45;
             if(direction!=preferred && now-lastTurn<350)score+=1.2;
             if(score<best){target=deg;best=score;}
         }
