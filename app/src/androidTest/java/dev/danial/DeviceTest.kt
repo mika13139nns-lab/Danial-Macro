@@ -11,6 +11,36 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun saveOnlyAfterConfirmation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val file = java.io.File.createTempFile("draft", ".js", activity.cacheDir)
+                try {
+                    file.writeText("one")
+                    val draft = Draft()
+                    draft.bind(file)
+                    draft.value = androidx.compose.ui.text.input.TextFieldValue("two")
+                    assertTrue(draft.dirty)
+                    assertEquals("one", file.readText())
+                    draft.discard()
+                    assertEquals("one",draft.value.text)
+                    draft.value = androidx.compose.ui.text.input.TextFieldValue("three")
+                    draft.save(file)
+                    assertFalse(draft.dirty)
+                    assertEquals("three",file.readText())
+                    file.writeText("external")
+                    assertTrue(runCatching { draft.save(file) }.isFailure)
+                    assertEquals("external",file.readText())
+                } finally { file.delete() }
+            }
+        }
+    }
+
+    @Test fun preflight() {
+        assertTrue(needsDevice("tap (1, 2)"))
+        assertTrue(needsDevice("const frame=captureScreen()"))
+        assertFalse(needsDevice("console.log(42); sleep(2)"))
+    }
     @Test fun launchAndRecreate() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.recreate()
