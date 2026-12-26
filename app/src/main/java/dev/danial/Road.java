@@ -15,7 +15,8 @@ public final class Road {
     public boolean moving, nitro;
     private long boostAfter;
     private int pursuit;
-    public boolean frontal;
+    public boolean frontal, bait;
+    private long lureAfter;
     public boolean inNitro(){return boosted;}
     private long straightUntil;
     private final long[] ends=new long[32];
@@ -23,6 +24,7 @@ public final class Road {
     private int cursor;
     public void committed(long now,int side,int ms){
         lastTurn=now;preferred=side;
+        lureAfter=now+ms+950;
         ends[cursor]=now+ms;
         commands[cursor]=side*ms;
         cursor=(cursor+1)%ends.length;
@@ -153,8 +155,10 @@ public final class Road {
     private int detect(double dt,double oldAngle){
         ArrayList<Car> groups=new ArrayList<>();
         int sig=1;
+        // Scan up to the score area. The speed bar below the car stays excluded.
         int range=min(111,(int)(height*.289));
-        for(int y=mid-range;y<=mid+range;y+=2)for(int x=1;x<160;x+=2){
+        int top=mid-range-2*(int)(height*.024);
+        for(int y=top;y<=mid+range;y+=2)for(int x=1;x<160;x+=2){
             int c=at(x,y);
             sig=31*sig+(c&0xf0f0f0);
             if(!((b(c)>168&&r(c)>119&&g(c)>119&&b(c)>r(c)-40)||
@@ -173,14 +177,16 @@ public final class Road {
         double ca=cos(angle),sa=sin(angle);
         for(Car p:groups){
             double x=p.x-cx,y=p.y-cy,d=hypot(x,y);
-            if(d<=11 || d>119 || p.n<2 || p.n>62)continue;
-            int blue=0,red=0,white=0,bright=0,reflection=0;
+            if(d<=11 || d>132 || p.n<2 || p.n>62)continue;
+            int blue=0,red=0,white=0,bright=0,reflection=0,beacon=0;
             double sx=0,sy=0;
             for(int j=(int)p.y-7;j<=p.y+7;j++)for(int i=max(0,(int)p.x-7);i<160&&i<=p.x+7;i++){
                 int c=at(i,j);
                 if(b(c)>140 && b(c)-r(c)>43 && b(c)-g(c)>15)blue++;
                 if(r(c)>127 && r(c)-g(c)>31 && r(c)-b(c)>-38)red++;
                 if(gold(c))reflection++;
+                if((b(c)>155 && b(c)-r(c)>68 && b(c)-g(c)>23) ||
+                    (r(c)>150 && r(c)-g(c)>53 && r(c)-b(c)>-20))beacon++;
                 if(white(c))white++;
                 if(b(c)>168 && r(c)>119 && g(c)>119){bright++;sx+=i;sy+=j;}
             }
@@ -189,6 +195,8 @@ public final class Road {
             boolean edge=p.x<7 || p.x>152;
             if(white<(edge?6:11) || bright<(edge?9:17) || bright>155)continue;
             if(blue<9 && red<6 && white<30)continue;
+            // Ignore score text and the gold bonus banner in the extended region.
+            if(p.y<mid-range && (beacon<7 || reflection>10))continue;
             if(reflection>28 || (d<19 && red<5 && blue<45))continue;
             x=sx/bright-cx;y=sy/bright-cy;d=hypot(x,y);
             if(d<11)continue;
@@ -256,6 +264,82 @@ public final class Road {
         }
         return cost+peak;
     }
+    // Forecast each pursuer against the candidate player path. The first
+    // 100 ms includes reaction time. After that a police car can redirect
+    // only part of its velocity per step. Keep all tracks in the safety
+    // check even after a predicted contact: a crash is never guaranteed.
+    private final double[] px=new double[8],py=new double[8],vx=new double[8],vy=new double[8];
+    private final boolean[] tracked=new boolean[8];
+    private double crossing(int side,int ms,double delay){
+        double a=angle,x=0,y=0,best=0;
+        int eligible=0;
+        for(int i=0;i<count;i++){
+            Car c=cars.get(i);
+            vx[i]=c.vx;vy[i]=c.vy;
+            px[i]=c.x+delay*(c.vx-speed()*cos(a));
+            py[i]=c.y+delay*(c.vy-speed()*sin(a));
+            tracked[i]=c.seen>=3 && c.dist>=26 &&
+                c.x*cos(a)+c.y*sin(a)<12 && c.x*c.vx+c.y*c.vy < -25*c.dist;
+            if(tracked[i])eligible++;
+        }
+        if(eligible<2)return 0;
+        final double dt=.05;
+        for(int k=1;k<=16;k++){
+            double turn=min(dt,max(0,ms*.001-(k-1)*dt));
+            double da=turn*side*rate;
+            double nextX=x+92*turn*cos(a+.5*da)+108*(dt-turn)*cos(a+da);
+            double nextY=y+92*turn*sin(a+.5*da)+108*(dt-turn)*sin(a+da);
+            a+=da;
+            for(int i=0;i<count;i++){
+                if(k>2){
+                    double dx=x-px[i],dy=y-py[i];
+                    double scale=119/max(1,sqrt(dx*dx+dy*dy));
+                    double ax=dx*scale-vx[i],ay=dy*scale-vy[i];
+                    double gain=min(.38,15/max(1,sqrt(ax*ax+ay*ay)));
+                    vx[i]+=ax*gain;vy[i]+=ay*gain;
+                }
+                px[i]+=vx[i]*dt;py[i]+=vy[i]*dt;
+                double dx=nextX-px[i],dy=nextY-py[i];
+                if(dx*dx+dy*dy<24*24)return 0;
+                if(!tracked[i]||k<3)continue;
+                for(int j=0;j<i;j++){
+                    if(!tracked[j])continue;
+                    double u=px[i]-px[j],v=py[i]-py[j],gap=u*u+v*v;
+                    if(gap>16*16)continue;
+                    Car c=cars.get(i),d=cars.get(j);
+                    double du=c.x-d.x,dv=c.y-d.y;
+                    if(du*du+dv*dv<21*21)continue;
+                    best=max(best,22-sqrt(gap)-.35*k);
+                }
+            }
+            x=nextX;y=nextY;
+        }
+        return best;
+    }
+    // Prefer a natural crossing over an unnecessary swerve. Only lure
+    // when the short turn improves convergence and both models allow it.
+    private boolean lure(long now,double latency,double straight){
+        if(count<2 || boosted || frontal || now<lureAfter || now-lastTurn<320 || latency>.10)return false;
+        int ready=0;
+        for(Car c:cars)if(c.seen>=3)ready++;
+        if(ready<2)return false;
+        double natural=crossing(0,0,latency);
+        if(natural>=6 && straight<12)return true;
+        double best=max(4,natural+2);
+        for(int side:SIDES){
+            int budget=remaining(now,side);
+            for(int ms=64;ms<=144 && ms<=budget;ms+=40){
+                double cost=risk(side,ms*.001,latency);
+                if(cost>min(14,straight+4))continue;
+                double score=crossing(side,ms,latency)-ms*.009-cost*.2;
+                if(score>best){
+                    best=score;direction=side;duration=ms;
+                }
+            }
+        }
+        bait=direction!=0;
+        return bait;
+    }
     private void plan(long now,int held,double latency){
         double ca=cos(angle),sa=sin(angle);
         boolean closing=false,lateral=false,clear=true;
@@ -279,12 +363,15 @@ public final class Road {
         }
         pursuit=closing?min(5,pursuit+1):0;
         if(held!=0 || count==0)return;
-        if(!frontal && !(boosted && lateral) && now<straightUntil)return;
+        if(!frontal && !lateral && now<straightUntil)return;
         boolean boost=!boosted && pursuit>=3 && clear && !frontal && !lateral && now>=boostAfter &&
             now-lastTurn>=480;
         boolean tail=pursuit>=2 && now-lastTurn>=650;
-        if(!frontal && !lateral && !boost && !tail)return;
+        boolean pair=count>=2 && !lateral && !frontal && !boosted && now>=lureAfter;
+        if(!frontal && !lateral && !boost && !tail && !pair)return;
         double straight=risk(0,0,latency);
+        if(pair && lure(now,latency,straight))return;
+        if(!frontal && !lateral && !boost && !tail)return;
         double best=straight;
         // A drift must have a clear exit. No timer-induced turns on open road.
         if(boost){
@@ -321,7 +408,7 @@ public final class Road {
     // 3 live, 4 manual input. Never reuse the previous steering decision.
     public void update(int[] frame,int h,long now,int held,int age){
         state=direction=duration=count=0;
-        moving=nitro=frontal=false;
+        moving=nitro=frontal=bait=false;
         if(h<245||h>400 || frame.length<160*h)return;
         if(h!=height||now-observed>300){row=good=pursuit=0;prior.clear();}
         pixels=frame;height=h;mid=(int)round(h*.526);

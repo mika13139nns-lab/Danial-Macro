@@ -11,6 +11,56 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 class DeviceTest {
+    @Test fun lureOnlyTrackedPairsAndYieldToAnOncomingCar() {
+        for(side in intArrayOf(-1,1))for(scene in listOf("pair","blocked","upper","single")) {
+            val road=Road()
+            val frame=IntArray(160*348)
+            fun box(x:Int,y:Int,w:Int,h:Int,c:Int) {
+                for(i in x until x+w)for(j in y until y+h)frame[j*160+i]=c
+            }
+            fun cop(x:Int,y:Int,color:Int=0x366fcf) {
+                box(x-5,y-7,11,15,color)
+                box(x-3,y-5,7,11,0xfefeff)
+            }
+            repeat(6) { i ->
+                frame.fill(0)
+                box(25,295,2,8,0xffffff)
+                box(132,295,2,8,0xffffff)
+                box(67,290,15,2,0xfad23e)
+                box(73,297,12,4,0xffffff)
+                if(scene=="upper") {
+                    box(76,179,9,19,0xfad23e)
+                    box(76,195,9,3,0xf02013)
+                    box(76,179,9,3,0xfffdff)
+                    cop(80+side*8,60+i*7,0xe33666)
+                    cop(80,224-i)
+                } else {
+                    box(76,170,9,19,0xfad23e)
+                    box(76,170,9,3,0xf02013)
+                    box(76,186,9,3,0xfffdff)
+                    cop(80-side*(54-i),143+i)
+                    if(scene!="single")cop(80+side*(6-i),113+i)
+                    if(scene=="blocked")cop(80+side*8,265-i*7,0xe33666)
+                }
+                val now=5000L+i*33
+                road.update(frame,348,now,0,9)
+                if(scene=="pair" && i==2){
+                    assertTrue(road.bait)
+                    assertEquals(-side,road.direction)
+                    assertTrue(road.duration in 64..144)
+                    assertFalse(road.nitro)
+                    road.committed(now,road.direction,road.duration)
+                } else assertFalse(road.bait)
+                if((scene=="upper"||scene=="blocked") && i==1){
+                    assertTrue(road.frontal)
+                    assertFalse(road.nitro)
+                    assertTrue(road.duration in 40..158)
+                    assertEquals(if(scene=="upper") -side else side,road.direction)
+                }
+            }
+        }
+    }
+
     @Test fun blueSpeedBarKeepsSteeringThroughNitroAndNextRound() {
         val frame=IntArray(160*348)
         val road=Road()
@@ -126,9 +176,10 @@ class DeviceTest {
         val code=ctx.assets.open("live.js").bufferedReader().use { it.readText() }
         assertTrue(needsDevice(code))
         val flags=mutableListOf<Boolean>()
-        val frames=listOf("[]","[1,0,0,0,0,10,false,false]","[2,3,-1,158,2,20,true,false]",
-            "[3,4,0,0,1,10,false,false]","[4,3,1,380,2,10,true,true]",
-            "[5,3,1,380,2,10,false,true]","[6,3,-1,1250,1,9,false,false]")
+        val frames=listOf("[]","[1,0,0,0,0,10,false,false,false]","[2,3,-1,158,2,20,true,false,false]",
+            "[3,4,0,0,1,10,false,false,false]","[4,3,1,380,2,10,true,true,false]",
+            "[5,3,1,380,2,10,false,true,false]","[6,3,-1,1250,1,9,false,false,false]",
+            "[7,3,-1,144,2,9,false,false,true]","[8,3,1,144,2,9,true,false,true]","[9,3,1,144,1,9,false,false,true]")
         var i=0
         try {
             Engine().run(code) { name,raw ->
@@ -139,7 +190,7 @@ class DeviceTest {
                 }
             }
         } catch (_:Engine.Stop) {}
-        assertEquals(listOf(false,true,false,false,true,false),flags)
+        assertEquals(listOf(false,true,false,false,true,false,true,false,false),flags)
     }
 
     @Test fun blankScreensNeverSteer() {
