@@ -69,4 +69,5 @@ class Engine : ContextFactory() {
 }
 
 private val deviceCall = Regex("\\b(" + Engine.functions.split(" ").drop(3).joinToString("|") + ")\\s*\\(")
-internal fun needsDevice(source:String) = deviceCall.containsMatchIn(source)
+private val commentsAndStrings = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""")
+internal fun needsDevice(source:String) = deviceCall.containsMatchIn(commentsAndStrings.replace(source," "))

@@ -64,11 +64,15 @@ class MainActivity : ComponentActivity() {
     var ask by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(Control.connected(ctx)) }
     var showing by remember { mutableStateOf(Control.current?.showing==true) }
+    var chat by remember { mutableStateOf(false) }
+    var modules by remember {mutableStateOf(false)}
+    var online by remember { mutableStateOf(false) }
     var required by remember { mutableStateOf(false) }
     var control by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
     var pending by remember { mutableIntStateOf(-1) }
     var more by rememberSaveable { mutableStateOf(false) }
+    var permissions by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     fun refresh() {
         connected=Control.connected(ctx)
@@ -91,7 +95,7 @@ class MainActivity : ComponentActivity() {
             refresh()
             required=needsDevice(file.readText())
             control=false
-            modules=false;online=false;chat=false
+            permissions=false;modules=false;online=false;chat=false
             ask=true
         }
     }
@@ -107,9 +111,6 @@ class MainActivity : ComponentActivity() {
         life.addObserver(observer)
         onDispose { life.removeObserver(observer) }
     }
-    var chat by remember { mutableStateOf(false) }
-    var modules by remember {mutableStateOf(false)}
-    var online by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -305,15 +306,22 @@ class MainActivity : ComponentActivity() {
                     Text(t("فقط برای کد مطمئن اجازه بده. مجوزها برای این اجرا و تکرار از منوست.",
                         "Allow trusted code only. Applies to this run and panel replay."))
                     if(required) Text(t("این فایل از کنترل صفحه استفاده می‌کند.","This file uses screen control."),style=MaterialTheme.typography.bodySmall)
-                    Row { Checkbox(control,{control=it});Text(t("اجازهٔ کنترل و خواندن صفحه","Allow screen control and capture")) }
+                    if(required) {
+                        Text(t("با تأیید، این کد می‌تواند صفحه را بخواند، عکس بگیرد و لمس کند.",
+                            "Confirming allows screen reading, capture and gestures."))
+                    }
+                    TextButton({permissions=!permissions}) {Text(t("مجوزهای بیشتر","More permissions"))}
+                    if(permissions) Column {
+                    if(!required) Row { Checkbox(control,{control=it});Text(t("اجازهٔ کنترل و خواندن صفحه","Allow screen control and capture")) }
                     Row { Checkbox(modules,{modules=it});Text(t("خواندن فایل‌های JS پروژه","Read project JS modules")) }
                     Row { Checkbox(online,{online=it});Text(t("ارسال داده به اینترنت","Send data via HTTPS")) }
                     if(online) Row { Checkbox(chat,{chat=it});Text(t("استفاده از کلید API","Use chat key")) }
+                    }
                 }
             },confirmButton={ Button({
                 refresh()
                 if((required || control) && !connected) settings() else guard {
-                    val d=control
+                    val d=required || control
                     val n=online
                     val allowRead=modules
                     val vault=if(n && chat) Vault(ctx.applicationContext) else null
@@ -331,7 +339,11 @@ class MainActivity : ComponentActivity() {
                     ask=false
                     if(page==0 && !d) page=5
                 }
-            }, enabled=!required || control || !connected) {Text(if((control || required) && !connected)t("تنظیمات","Settings") else t("تأیید و اجرا","Confirm run"))} },
+            }) {Text(when {
+                (control || required) && !connected -> t("تنظیمات","Settings")
+                control || required -> t("اجازه و اجرا","Allow and run")
+                else -> t("تأیید و اجرا","Confirm run")
+            })} },
                 dismissButton={TextButton({ask=false}) {Text(t("لغو","Cancel"))}})
             if(delete) AlertDialog(onDismissRequest={delete=false},title={Text(t("حذف پروژه؟","Delete project?")+" $project")},
                 confirmButton={Button({delete=false;guard {
