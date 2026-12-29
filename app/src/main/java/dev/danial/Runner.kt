@@ -66,8 +66,9 @@ object Runner {
                             output = (output+a.join(" ")+"\n").takeLast(16000)
                             null
                         }
-                        "roadFrame" -> checkNotNull(live).next()
-                        "roadHold" -> checkNotNull(live).applyTurn(a.getLong(0),a.optBoolean(1,false))
+                        "roadFrame" -> checkNotNull(live).next(a.optString(0)=="scene",a.optJSONArray(1))
+                        "roadHold" -> checkNotNull(live).applyTurn(a.getLong(0),a.optBoolean(1,false),
+                            if(a.length()>2)a.getInt(2) else null, a.optInt(3,0), a.optBoolean(4,false))
                         "sleep" -> { Thread.sleep(a.getLong(0)); null }
                         "read" -> { require(allowRead) { "Modules disabled" }; child(file.parentFile!!, a.getString(0),"js").readText() }
                         "chat" -> { require(network); checkNotNull(vault).chat(a.getJSONArray(0)) }

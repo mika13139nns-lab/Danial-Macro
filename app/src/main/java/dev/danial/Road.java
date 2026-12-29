@@ -45,6 +45,19 @@ public final class Road {
         }
         return min(750-total,530-side*signed);
     }
+    // Immutable copy for the script. Positions are relative to the player
+    // in the same 160-column coordinates as the detector.
+    public double[] geometry(long now){
+        if(state!=3)return new double[0];
+        double[] out=new double[8+cars.size()*2];
+        out[0]=cx;out[1]=cy;out[2]=angle;out[3]=rate;
+        out[4]=height;
+        out[5]=remaining(now,-1);out[6]=remaining(now,1);
+        out[7]=now>=boostAfter && !boosted && !frontal ? 1:0;
+        int i=8;
+        for(Car c:cars){out[i++]=c.x;out[i++]=c.y;}
+        return out;
+    }
     private static final class Car {
         double x,y,vx,vy,dist,rank;
         int seen=1;

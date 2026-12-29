@@ -53,8 +53,10 @@ class Live : Service() {
     private var lastPlay=0L
     private val newest=AtomicReference<Decision?>()
     @Volatile private var delivered: Decision?=null
+    @Volatile private var samplePlan:List<SampleGrid>?=null
     private data class Decision(val id:Long,val at:Long,val gen:Int,val mode:Int,
-        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean,val front:Boolean,val fast:Boolean,val bait:Boolean)
+        val row:Int,val side:Int,val duration:Int,val cars:Int,val nitro:Boolean,val front:Boolean,val fast:Boolean,val bait:Boolean,
+        val plan:List<SampleGrid>?,val geometry:DoubleArray,val samples:List<IntArray>)
     private val callback=object:MediaProjection.Callback(){
         override fun onStop(){ finishSession() }
     }
@@ -160,15 +162,25 @@ class Live : Service() {
         val pulse=Control.current?.pulse ?: return
         synchronized(road){ road.update(buf,h,captured,pulse.held,(time()-captured).toInt()) }
         if(!running || gen!=generation || suspended)return
-        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro,road.frontal,road.inNitro(),road.bait)
+        val plan=samplePlan
+        val geometry=if(plan!=null)synchronized(road){road.geometry(captured)} else DoubleArray(0)
+        val samples=if(plan!=null && road.state==3)plan.map { it.sample(buf) } else emptyList()
+        val item=Decision(++serial,captured,gen,road.state,road.keyY,road.direction,road.duration,road.count,road.nitro,road.frontal,road.inNitro(),road.bait,plan,geometry,samples)
         newest.set(item)
         if(item.mode==0 || item.mode==1 || item.mode==4)pulse.release()
     }
-    fun next():JSONArray {
+    fun next(scene:Boolean=false, grids:JSONArray?=null):JSONArray {
+        val plan=if(scene) SampleGrid.parse(grids,(160.0*screenHeight/screenWidth+.5).toInt()) else null
+        samplePlan=plan
+        delivered=null
         val until=time()+100
         while(running && !suspended && time()<until){
             val f=newest.getAndSet(null)
-            if(f!=null && f.gen==generation && time()-f.at<=100){
+            if(f!=null && f.plan==plan && f.gen==generation && time()-f.at<=100){
+                if(scene && f.mode==3){
+                    val c=Control.current ?: return JSONArray()
+                    if(!foreground(c) || !valid(f)){hint="پنجره؟";return JSONArray()}
+                }
                 val age=time()-f.at
                 delivered=f
                 if(f.mode==3)lastPlay=time()
@@ -180,22 +192,42 @@ class Live : Service() {
                     4->"دستی"
                     else->if(time()<alertUntil)"جلو" else if(f.fast)"نیترو" else if(time()<baitUntil)"قیچی" else "${age}ms"
                 }
-                return JSONArray().put(f.id).put(f.mode).put(f.side).put(f.duration).put(f.cars).put(age).put(f.front).put(f.nitro).put(f.bait)
+                val result=JSONArray().put(f.id).put(f.mode).put(f.side).put(f.duration).put(f.cars).put(age).put(f.front).put(f.nitro).put(f.bait)
+                if(scene){
+                    result.put(f.at).put(f.fast).put(f.row).put(JSONArray(f.geometry)).put(f.gen)
+                    for(sample in f.samples)result.put(JSONArray(sample))
+                }
+                return result
             }
             Thread.sleep(5)
         }
         if(!suspended && time()-lastRead>300)hint="تصویر؟"
         return JSONArray()
     }
-    fun applyTurn(id:Long,allow:Boolean):Boolean {
-        val f=delivered ?: return false
+    fun applyTurn(id:Long,allow:Boolean,side:Int?=null,ms:Int=0,pair:Boolean=false):Boolean {
+        val seen=delivered ?: return false
+        delivered=null
         val c=Control.current ?: return false
-        if(!allow || f.id!=id || f.mode!=3 || f.side==0 || !valid(f)){
+        if(!allow || seen.id!=id || seen.mode!=3 || !valid(seen)){
             c.pulse.release()
             return false
         }
-        val newer=newest.get()
-        if(newer!=null && (newer.mode!=3 || newer.side!=f.side || (f.nitro && !newer.nitro) || (f.bait && !newer.bait))){ c.pulse.release();return false }
+        val f=if(side==null)seen else {
+            if(seen.plan==null || !validStroke(seen.geometry,side,ms) ||
+                (seen.cars==0 && seen.samples.isEmpty()))return false
+            seen.copy(side=side,duration=ms,nitro=ms==380,bait=pair && ms<=158)
+        }
+        if(f.side==0)return false
+        fun agrees(latest:Decision?):Boolean {
+            if(latest==null)return true
+            if(latest.mode!=3 || latest.gen!=f.gen || latest.row!=f.row)return false
+            if(side==null)return latest.side==f.side && (!f.nitro || latest.nitro) && (!f.bait || latest.bait)
+            if(!validStroke(latest.geometry,f.side,f.duration))return false
+            if(latest.front && !f.front)return false
+            if(latest.cars==0 && f.cars>0)return false
+            return !f.nitro || !latest.fast && !latest.front
+        }
+        if(!agrees(newest.get()))return false
         val x=screenWidth*(if(f.side<0)1f else 5f)/6f
         val y=(f.row+.5f)*screenWidth/160f
         if(!foreground(c) || !valid(f)) {
@@ -207,9 +239,7 @@ class Live : Service() {
         val started=time()
         if(f.nitro)hint="شتاب"
         val ok=try { c.pulse.request(f.side,x,y,f.duration,f.at) {
-            val latest=newest.get()
-            valid(f) && (latest==null || (latest.mode==3 && latest.side==f.side &&
-                (!f.nitro || latest.nitro) && (!f.bait || latest.bait)))
+            valid(f) && agrees(newest.get())
         } } catch(_:java.util.concurrent.TimeoutException) {
             // No acknowledgement from Android. Wait for explicit resume, never retry blind.
             Runner.setPaused(true)

@@ -288,6 +288,35 @@ class DeviceTest {
         }
     }
 
+    @Test fun liveGridsAndSteeringLimits() {
+        val frame=IntArray(160*348) { it or (0xff shl 24) }
+        val grids=SampleGrid.parse(org.json.JSONArray("[[2,3,2,2,4,5]]"),348)
+        val data=grids.single().sample(frame)
+        assertArrayEquals(intArrayOf(482,486,1282,1286),data)
+        assertEquals(1286,org.json.JSONArray(data).getInt(3))
+        for(spec in listOf("[[159,0,2,2,1,1]]","[[0,0,160,50,1,1]]","[[0,0,1,2,2,0]]")){
+            assertTrue(runCatching { SampleGrid.parse(org.json.JSONArray(spec),348) }.isFailure)
+        }
+        val geo=doubleArrayOf(80.0,180.0,0.0,4.5,348.0,85.0,510.0,1.0)
+        assertTrue(validStroke(geo,-1,85))
+        assertFalse(validStroke(geo,-1,86))
+        assertTrue(validStroke(geo,1,380))
+        assertFalse(validStroke(geo,0,30))
+        assertFalse(validStroke(geo,1,159))
+        assertFalse(validStroke(geo,1,381))
+        geo[7]=0.0
+        assertFalse(validStroke(geo,1,380))
+        assertFalse(validStroke(Road().geometry(0L),1,120))
+        val response=org.json.JSONArray().put(7).put(org.json.JSONArray(geo)).put(org.json.JSONArray(data))
+        var sent=""
+        val script="var f=roadFrame('scene',[[2,3,2,2,4,5]]); if(f[2][1]===486) roadHold(f[0],true,-1,85,false);"
+        assertTrue(needsDevice(script))
+        Engine().run(script){ name,args ->
+            if(name=="roadFrame")response.toString() else { sent=args; "true" }
+        }
+        assertEquals("[7,true,-1,85,false]",sent)
+    }
+
     @Test fun preflight() {
         assertTrue(needsDevice("tap (1, 2)"))
         assertTrue(needsDevice("const frame=captureScreen()"))
