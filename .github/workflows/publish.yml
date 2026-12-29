@@ -1,0 +1,25 @@
+name: Publish Danial Macro v0.1.0
+on:
+  push:
+    branches: [publish-v0.1.0]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Danial-Macro.apk
+          github-token: ${{ github.token }}
+          run-id: 51850221604
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Danial-Macro.apk
+          sha256sum Danial-Macro.apk > SHA256SUMS.txt
+          gh release create v0.1.0 Danial-Macro.apk SHA256SUMS.txt --target 44f0bfc1fba9d072f56c3a168b853d38835a6df2 --prerelease --title 'Danial Macro v0.1.0' --notes 'نسخهٔ آزمایشی با امضای Debug برای Android 12 به بالا، ARM64 و x86_64. فایل Danial-Macro.apk را نصب کنید. پیش از حذف نسخهٔ قبلی پشتیبان بگیرید. فقط اسکریپت‌های مطمئن را اجرا کنید. روی گوشی واقعی آزمایش نشده است.'
