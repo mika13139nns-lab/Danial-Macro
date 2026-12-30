@@ -64,6 +64,10 @@ class Engine : ContextFactory() {
         }
     }
     companion object {
-        const val functions = "chat log sleep tap longPress doubleTap swipe back home launchApp inputText getScreenSize getCurrentApp findElement clickElement captureScreen findImage findAllImages clickImage waitImage waitImageDisappear getPixelColor findColor findAllColors clickColor recognizeText findText clickText waitText"
+        const val functions = "chat log sleep tap longPress doubleTap swipe back home launchApp inputText getScreenSize getCurrentApp findElement clickElement captureScreen findImage findAllImages clickImage waitImage waitImageDisappear getPixelColor findColor findAllColors clickColor recognizeText findText clickText waitText roadFrame roadHold draftAssistant panelHint currentMark"
     }
 }
+
+private val deviceCall = Regex("\\b(" + Engine.functions.split(" ").drop(3).joinToString("|") + ")\\s*\\(")
+private val commentsAndStrings = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""")
+internal fun needsDevice(source:String) = deviceCall.containsMatchIn(commentsAndStrings.replace(source," "))

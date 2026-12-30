@@ -9,6 +9,17 @@ fun child(dir: File, name: String, ext: String? = null): File {
     return File(dir,name)
 }
 
+fun availableProject(root: File, name: String): File {
+    var dest=child(root,name)
+    var index=2
+    while(dest.exists()) {
+        val suffix="-$index"
+        dest=child(root,name.take(120-suffix.length)+suffix)
+        index++
+    }
+    return dest
+}
+
 fun pack(dir: File, stream: OutputStream) {
     ZipOutputStream(stream).use { zip ->
         dir.listFiles()!!.filter { it.isFile && it.extension in listOf("js","png") }.forEach {
@@ -45,7 +56,7 @@ fun unpack(dir: File, stream: InputStream) {
 }
 
 private fun extract(dir: File, source: File, entries: Map<String, ZipEntry>) {
-    check(dir.mkdir())
+    check(dir.mkdir()) { "Cannot create project folder" }
     try {
         ZipInputStream(source.inputStream().buffered()).use { zip ->
             val buf = ByteArray(8192)

@@ -17,19 +17,39 @@ import android.graphics.BitmapFactory
 import java.io.File
 
 private val keywords = Regex("//[^\n]*|\\b(let|const|var|function|for|while|if|else|return|try|catch|true|false)\\b|\\w+(?=\\()")
-@Composable fun Editor(file:File,font:Float,fa:Boolean,error:(String)->Unit) {
-    var value by remember { mutableStateOf(TextFieldValue(file.readText())) }
+class Draft : androidx.lifecycle.ViewModel() {
+    private var target: File? = null
+    private var saved by mutableStateOf("")
+    var value by mutableStateOf(TextFieldValue(""))
+    val dirty get() = value.text != saved
+    fun bind(file: File) {
+        if (target == file) return
+        saved = file.readText()
+        value = TextFieldValue(saved)
+        target = file
+    }
+    fun discard() { value = TextFieldValue(saved) }
+    fun save(file: File) {
+        check(target == file && file.readText() == saved) { "File changed on disk" }
+        val temp = File.createTempFile(".draft-", ".tmp", file.parentFile)
+        try {
+            temp.writeText(value.text)
+            check(temp.renameTo(file)) { "Cannot replace file" }
+            saved = value.text
+            Runner.last = null
+        } finally { temp.delete() }
+    }
+}
+
+@Composable fun Editor(draft:Draft,font:Float,fa:Boolean) {
+    var value by draft::value
+    var extra by remember { mutableStateOf(false) }
     val undo = remember { ArrayDeque<TextFieldValue>() }
     val redo = remember { ArrayDeque<TextFieldValue>() }
     var search by remember { mutableStateOf("") }
     var change by remember { mutableStateOf("") }
     fun edit(v:TextFieldValue,record:Boolean=true) {
         if (value.text!=v.text) {
-            val temp = File(file.parentFile,".draft")
-            try {
-                temp.writeText(v.text)
-                check(temp.renameTo(file))
-            } catch(e:Exception) {error(e.toString());return}
             Runner.last=null
             if(record) {
                 undo.addLast(value)
@@ -47,12 +67,16 @@ private val keywords = Regex("//[^\n]*|\\b(let|const|var|function|for|while|if|e
         Strip {
             TextButton({undo.removeLastOrNull()?.let {redo.addLast(value);edit(it,false)}}) {Text("↶")}
             TextButton({redo.removeLastOrNull()?.let {undo.addLast(value);edit(it,false)}}) {Text("↷")}
+            TextButton({edit(value.copy(selection=TextRange(0,value.text.length)))}) { Text(if(fa)"انتخاب همه" else "Select all") }
+            TextButton({extra=!extra}) { Text(if(fa)"ابزار" else "Tools") }
+        }
+        if(extra) Strip {
             listOf("()","{}","[]",";","=",".","'","\"","=>","  ").forEach { token ->
                 TextButton({insert(token)}) { Text(if(token=="  ") "Tab" else token) }
             }
         }
         val prefix=value.text.take(value.selection.min).takeLastWhile { it.isLetter() }
-        Strip {
+        if(extra || prefix.length>=2) Strip {
             Engine.functions.split(" ").filter { it.startsWith(prefix,true) }.forEach { fn ->
                 SuggestionChip({insert("$fn(",prefix.length)},{Text(fn)})
             }
@@ -80,7 +104,7 @@ private val keywords = Regex("//[^\n]*|\\b(let|const|var|function|for|while|if|e
                     },OffsetMapping.Identity)
                 })
         }
-        Strip {
+        if(extra) Strip {
             OutlinedTextField(search,{search=it},Modifier.width(120.dp),label={Text(if(fa)"جستجو" else "Find")})
             OutlinedTextField(change,{change=it},Modifier.width(120.dp),label={Text(if(fa)"جایگزین" else "Replace")})
             TextButton({
