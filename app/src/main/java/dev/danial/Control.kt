@@ -51,6 +51,12 @@ class Control : AccessibilityService() {
     val wm get() = getSystemService(WindowManager::class.java)
     private var overlay: Panel? = null
     val showing get() = overlay != null
+    fun showHint(text:String) {
+        mainExecutor.execute {
+            if (current===this && Runner.note==text && text.isNotEmpty())
+                android.widget.Toast.makeText(this,text,android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     fun panel(show: Boolean) {
         if (show == showing) return
         if(!show) Live.end()

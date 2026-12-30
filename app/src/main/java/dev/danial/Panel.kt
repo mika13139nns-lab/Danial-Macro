@@ -91,7 +91,7 @@ class Panel(private val service: Control) {
     private fun bound() {
         val frame=service.wm.currentWindowMetrics.bounds
         params.x=params.x.coerceIn(0,maxOf(0,frame.width()-params.width))
-        params.y=params.y.coerceIn(0,maxOf(0,frame.height()-dp(if(expanded) 334 else 50)))
+        params.y=params.y.coerceIn(0,maxOf(0,frame.height()-dp(if(expanded) 409 else 50)))
         if(row.isAttachedToWindow) service.wm.updateViewLayout(row,params)
     }
     private fun home() {
@@ -101,6 +101,14 @@ class Panel(private val service: Control) {
             .setAction("dev.danial.SHOW_HOME"))
     }
     private val handle=button("☰") { expand(!expanded) }
+    private val hint=TextView(service).apply {
+        textSize=12f
+        gravity=Gravity.CENTER
+        setTextColor(0xffc7ecff.toInt())
+        setPadding(dp(6),dp(4),dp(6),dp(4))
+        maxLines=4
+        row.addView(this,LinearLayout.LayoutParams(-1,-2))
+    }
     private val play=button(t("▶  شروع اسکریپت","▶  Start script")) {
         if(Live.current!=null && Runner.busy){
             Runner.setPaused(Runner.status!="Paused")
@@ -122,6 +130,8 @@ class Panel(private val service: Control) {
     private val update = object: Runnable {
         override fun run() {
             Runner.tick()
+            if (hint.text.toString()!=Runner.note) hint.text=Runner.note
+            hint.visibility=if(expanded && Runner.note.isNotEmpty()) View.VISIBLE else View.GONE
             val active=Runner.busy
             val paused=Runner.status=="Paused"
             handle.textSize=if(active && Live.current!=null)11f else 14f

@@ -10,6 +10,8 @@ object Runner {
     @Volatile private var engine: Engine? = null
     var status by mutableStateOf("Idle")
     var output by mutableStateOf("")
+    @Volatile var note = ""
+        private set
     var history by mutableStateOf("")
     var started = 0L
     var seconds by mutableLongStateOf(0)
@@ -20,6 +22,7 @@ object Runner {
         last=run
         seconds=0
         status="Idle"
+        note=""
         output=message
     }
     fun startPrepared(): Boolean {
@@ -50,12 +53,17 @@ object Runner {
             "دوباره مجوز تصویر را بگیرید"
         } else null
         live?.begin()
+        val draft = if (device && source.contains("draftAssistant")) {
+            check(!network && !allowRead) { "دستیار محلی را بدون ماژول و شبکه اجرا کنید." }
+            DraftSession(checkNotNull(Control.current))
+        } else null
         val js = Engine()
         engine = js
         started = SystemClock.elapsedRealtime()
         seconds = 0
         status = "Running"
         output = ""
+        note = ""
         thread(name="Danial JS") {
             var result = "Done"
             try {
@@ -81,10 +89,19 @@ object Runner {
                             val service = Control.current ?: error("Accessibility disabled")
                             if (delay>0) Thread.sleep(delay)
                             js.checkRun()
-                            if (name.contains("Image") || name.contains("Color") || name=="captureScreen" ||
+                            when(name) {
+                                "draftAssistant" -> checkNotNull(draft).step(a,js)
+                                "panelHint" -> {
+                                    note=a.getString(0).replace('\n',' ').take(95)
+                                    service.showHint(note)
+                                    null
+                                }
+                                "currentMark" -> currentMark(service)
+                                else -> if (name.contains("Image") || name.contains("Color") || name=="captureScreen" ||
                                 name in listOf("recognizeText","findText","clickText","waitText"))
                                 vision(service,file.parentFile!!,name,a,threshold,js)
-                            else service.action(name,a)
+                                else service.action(name,a)
+                            }
                         }
                     }
                     JSONArray().put(value ?: JSONObject.NULL).toString().drop(1).dropLast(1)
