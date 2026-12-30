@@ -1,0 +1,140 @@
+name: Verify and attach 0.1.14 Android builds
+on:
+  push:
+    branches: ['downloads/v0.1.14']
+    paths: ['.github/workflows/release-assets.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: f259383d2a5abdf02cdf6a6d4d5e93ef72c7c099
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-35' 'build-tools;35.0.0' platform-tools
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew --stacktrace --continue testUniversalDebugUnitTest lintUniversalDebug assembleRelease
+      - run: bash .github/sign-preview.sh arm64 x86 universal
+      - uses: actions/upload-artifact@v6
+        with:
+          name: makro-god-arm64.apk
+          path: makro-god-arm64.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: makro-god-x86.apk
+          path: makro-god-x86.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: makro-god-universal.apk
+          path: makro-god-universal.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            build/reports/
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: f259383d2a5abdf02cdf6a6d4d5e93ef72c7c099
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: ./gradlew connectedUniversalDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: device-reports
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+  install-arm64:
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: makro-god-arm64.apk
+      - run: sudo chmod 666 /dev/kvm
+      - name: Install APK on Android 16 and launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell getprop ro.product.cpu.abilist | tee cpus.txt
+            grep -q arm64-v8a cpus.txt
+            adb install makro-god-arm64.apk
+            adb shell pm path dev.danial.macro.v0114 | grep 'package:'
+            adb shell am start -W -n dev.danial.macro.v0114/dev.danial.MainActivity
+            sleep 5
+            adb shell pidof dev.danial.macro.v0114
+  publish:
+    needs: [apk, device, install-arm64]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: f259383d2a5abdf02cdf6a6d4d5e93ef72c7c099
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: makro-god-*.apk
+          merge-multiple: true
+      - name: Prepare installation, source and starter packages
+        run: |
+          set -eu
+          for cpu in arm64 x86 universal; do
+            bash .github/verify-apk.sh "makro-god-$cpu.apk"
+          done
+          git archive --format=zip --prefix=makro-god/ -o makro-god-source.zip HEAD
+          zip -j makro-god-starter.zip examples/starter/*.js
+          cp app/src/main/assets/live.js "$RUNNER_TEMP/main.js"
+          zip -j ShabGoriz-0114.zip "$RUNNER_TEMP/main.js"
+          unzip -p ShabGoriz-0114.zip main.js | cmp - app/src/main/assets/live.js
+          unzip -tq makro-god-source.zip
+          unzip -tq makro-god-starter.zip
+          unzip -p makro-god-source.zip makro-god/gradle/wrapper/gradle-wrapper.jar | cmp - gradle/wrapper/gradle-wrapper.jar
+          cp examples/macrorify/ShabGoriz-Classic.{txt,html} .
+          sha256sum makro-god-*.apk makro-god-source.zip makro-god-starter.zip ShabGoriz-0114.zip ShabGoriz-Classic.txt ShabGoriz-Classic.html > SHA256SUMS.txt
+      - name: Attach signed builds to the existing preview and verify downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=v0.1.14
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$(git rev-parse HEAD)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id == 504342139 and .prerelease and (.draft | not) and (.assets | length == 0)')" = true
+          gh release upload "$tag" makro-god-*.apk makro-god-source.zip makro-god-starter.zip ShabGoriz-0114.zip ShabGoriz-Classic.txt ShabGoriz-Classic.html SHA256SUMS.txt
+          gh release download "$tag" -D check
+          cmp SHA256SUMS.txt check/SHA256SUMS.txt
+          (cd check && sha256sum -c SHA256SUMS.txt)
